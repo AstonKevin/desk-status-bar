@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>Desk Status Bar · 管理台</title>
+    <link rel="stylesheet" href="/admin/admin.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <!-- 顶部简洁标题与副屏入口 -->
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <div>
+            <h1>Desk Status Bar</h1>
+            <p class="subtitle">桌面副屏状态条 · 热更新管理台</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <a class="btn btn-ghost" href="/" target="_blank" rel="noopener">预览副屏 ↗</a>
+          <button class="btn btn-ghost" id="btn-refresh" type="button">刷新状态</button>
+        </div>
+      </header>
+
+      <!-- 设备连接、屏幕联动与音乐状态总览栏 -->
+      <section class="panel status-panel" aria-label="设备与运行状态">
+        <div class="status-grid">
+          <div class="status-block">
+            <span class="status-label">USB / ADB 通道</span>
+            <div class="status-value">
+              <span class="dot" id="adb-dot" data-state="offline"></span>
+              <span id="adb-text">检测中…</span>
+            </div>
+            <p class="status-meta" id="adb-meta">—</p>
+          </div>
+
+          <div class="status-block">
+            <span class="status-label">QQ 音乐歌词</span>
+            <div class="status-value">
+              <span class="dot" id="lyric-dot" data-state="idle"></span>
+              <span id="lyric-text">未在播放</span>
+            </div>
+            <p class="status-meta" id="lyric-meta">等待 QQ 音乐 SMTC 事件</p>
+          </div>
+
+          <div class="status-block status-compact">
+            <span class="status-label">在线副屏</span>
+            <div class="status-value tabular" id="ws-clients">0</div>
+            <p class="status-meta" id="server-port">127.0.0.1:8765</p>
+          </div>
+        </div>
+
+        <div class="status-controls">
+          <div class="control-group">
+            <button class="btn btn-secondary" id="btn-launch-app" type="button">拉起副屏</button>
+            <button class="btn btn-secondary" id="btn-adb-reconnect" type="button">重连 ADB</button>
+            <button class="btn btn-secondary" id="btn-screen-sleep" type="button">测试熄屏</button>
+            <button class="btn btn-secondary" id="btn-screen-wake" type="button">测试亮屏</button>
+          </div>
+          <label class="toggle-inline">
+            <input type="checkbox" id="chk-autostart" />
+            <span class="switch" aria-hidden="true"></span>
+            <span>开机自启</span>
+          </label>
+        </div>
+      </section>
+
+      <!-- 一键扫描当前运行窗口抽屉（默认折叠） -->
+      <section class="panel drawer is-hidden" id="scanner-panel" aria-label="扫描当前运行窗口">
+        <div class="panel-head">
+          <div>
+            <h2>扫描运行中窗口与浏览器 PWA</h2>
+            <p class="panel-desc">点选任意项将自动填充规则并尝试提取原生 .exe 图标</p>
+          </div>
+          <div class="head-actions">
+            <input
+              class="input input-sm"
+              id="scanner-filter"
+              type="search"
+              placeholder="筛选进程名或窗口标题…"
+            />
+            <button class="btn btn-ghost" id="btn-rescan" type="button">重新扫描</button>
+            <button class="btn btn-ghost" id="btn-close-scanner" type="button">收起</button>
+          </div>
+        </div>
+        <div class="scanner-list" id="scanner-list"></div>
+      </section>
+
+      <!-- 新增 / 编辑单软件配置面板（默认折叠） -->
+      <section class="panel drawer is-hidden" id="editor-panel" aria-label="软件通知规则编辑">
+        <div class="panel-head">
+          <div>
+            <h2 id="editor-title">新增通知软件</h2>
+            <p class="panel-desc">保存后立即写入 config.json 并同步到副屏，无需重启</p>
+          </div>
+          <button class="btn btn-ghost" id="btn-close-editor" type="button">取消</button>
+        </div>
+
+        <form id="app-form" class="form-grid" autocomplete="off">
+          <div class="field">
+            <label for="f-name">显示名称</label>
+            <input class="input" id="f-name" type="text" required placeholder="如：微信、Gemini、飞书" />
+          </div>
+
+          <div class="field">
+            <label for="f-id">应用 ID（Webhook Source ID）</label>
+            <input class="input mono" id="f-id" type="text" required placeholder="如：feishu（仅小写字母/数字/-/_）" />
+          </div>
+
+          <div class="field field-full">
+            <label>图标与主题微光色</label>
+            <div class="icon-editor-row">
+              <div class="icon-preview-box" id="f-icon-preview-box">
+                <img id="f-icon-preview" src="/icons/wechat.svg" alt="图标预览" />
+              </div>
+              <div class="icon-editor-fields">
+                <div class="inline-row">
+                  <input class="input mono" id="f-icon-url" type="text" placeholder="/icons/app.png 或自动提取" />
+                  <label class="btn btn-secondary file-btn">
+                    上传 PNG/SVG
+                    <input id="f-icon-upload" type="file" accept=".png,.svg,image/png,image/svg+xml" hidden />
+                  </label>
+                </div>
+                <div class="inline-row">
+                  <input class="input mono" id="f-exe-path" type="text" placeholder="可选：输入 .exe 完整路径自动提取图标" />
+                  <button class="btn btn-secondary" id="btn-extract-icon" type="button">提取 .exe 图标</button>
+                </div>
+                <div class="color-row">
+                  <input class="color-picker" id="f-color" type="color" value="#3186FF" />
+                  <input class="input input-xs mono" id="f-color-hex" type="text" value="#3186FF" maxlength="7" />
+                  <div class="swatches" id="color-swatches" aria-label="快捷协调配色"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="f-processes">进程名（逗号分隔，不区分大小写）</label>
+            <input class="input mono" id="f-processes" type="text" placeholder="如：WeChat.exe, Weixin.exe" />
+            <span class="hint">用于任务栏闪烁识别与切回窗口自动熄灭</span>
+          </div>
+
+          <div class="field">
+            <label for="f-titles">窗口标题关键词（逗号分隔，PWA 必填）</label>
+            <input class="input" id="f-titles" type="text" placeholder="如：Gemini, Claude（普通客户端可留空）" />
+            <span class="hint">浏览器进程需同时匹配进程名与标题关键词</span>
+          </div>
+
+          <div class="field field-full">
+            <label for="f-notify-kw">Windows 系统通知过滤关键词（逗号分隔）</label>
+            <input class="input" id="f-notify-kw" type="text" placeholder="如：Antigravity, Gemini" />
+          </div>
+
+          <div class="field field-full">
+            <label>监听通道多选</label>
+            <div class="checks-row">
+              <label class="check-pill">
+                <input type="checkbox" id="f-ch-flash" />
+                <span>任务栏闪烁（HSHELL_FLASH）</span>
+              </label>
+              <label class="check-pill">
+                <input type="checkbox" id="f-ch-toast" />
+                <span>Windows 系统通知（Toast）</span>
+              </label>
+              <label class="check-pill">
+                <input type="checkbox" id="f-ch-webhook" checked />
+                <span>本地 Webhook（/api/notify）</span>
+              </label>
+              <label class="check-pill">
+                <input type="checkbox" id="f-enabled" checked />
+                <span>启用监听</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="form-footer field-full">
+            <button class="btn btn-primary" type="submit">保存并热生效</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- 已配置通知软件主列表 -->
+      <section class="panel" aria-label="监听软件列表">
+        <div class="panel-head">
+          <div>
+            <h2>通知软件规则</h2>
+            <p class="panel-desc">图标点亮后严格无超时，切回电脑对应窗口自动熄灭</p>
+          </div>
+          <div class="head-actions">
+            <button class="btn btn-secondary" id="btn-open-scanner" type="button">扫描当前窗口</button>
+            <button class="btn btn-primary" id="btn-add-app" type="button">新增软件</button>
+          </div>
+        </div>
+
+        <div class="app-list" id="app-list"></div>
+      </section>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="/admin/admin.js"></script>
+  </body>
+</html>

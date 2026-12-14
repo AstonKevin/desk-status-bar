@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="color-scheme" content="dark" />
+    <title>Desk Status Bar</title>
+  </head>
+  <body>
+    <main class="screen" id="screen">
+      <!-- 顶部锚点：苹果灵动岛胶囊 -->
+      <section class="island-stage" aria-label="状态灵动岛">
+        <div class="island-pill" id="island-pill" data-expanded="false" data-music="false">
+          <div class="island-clip">
+            <div class="island-glow" id="island-glow" aria-hidden="true"></div>
+
+            <!-- 静默常驻态：简洁等宽数字时间 -->
+            <div class="island-idle" id="island-idle">
+              <time class="clock" id="clock" aria-label="当前时间">
+                <span class="clock-hm" id="clock-hm">00:00</span>
+                <span class="clock-sec" id="clock-sec">:00</span>
+              </time>
+            </div>
+
+            <!-- 通知展开态：应用图标 + 语义提示 + 低调时间 -->
+            <div class="island-alert" id="island-alert" aria-hidden="true">
+              <div class="alert-icon-wrap" id="alert-icon-wrap">
+                <img class="alert-icon" id="alert-icon" src="" alt="" />
+              </div>
+              <div class="alert-copy">
+                <div class="alert-title" id="alert-title"></div>
+                <div class="alert-subtitle" id="alert-subtitle">新提醒 · 等待查看</div>
+              </div>
+              <span class="alert-time" id="alert-time">00:00</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 中部核心区：QQ 音乐单行当前歌词（未播放时优雅收起） -->
+      <section class="lyric-stage is-hidden" id="lyric-stage" aria-live="polite">
+        <div class="lyric-line-wrap">
+          <p class="lyric-line" id="lyric-line">
+            <span class="lyric-base" id="lyric-base"></span>
+            <span class="lyric-fill" id="lyric-fill" aria-hidden="true"></span>
+          </p>
+        </div>
+      </section>
+
+      <!-- 底部常驻区：通知小图标（无超时，切回窗口后自动熄灭） -->
+      <section class="dock-stage" aria-label="通知常驻状态">
+        <div class="dock-strip" id="dock-strip"></div>
+      </section>
+    </main>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

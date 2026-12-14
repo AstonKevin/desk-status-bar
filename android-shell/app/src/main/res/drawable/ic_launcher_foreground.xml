@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 极简黑曜石灵动岛胶囊徽标 -->
+    <path
+        android:fillColor="#1C1C1F"
+        android:pathData="M34,42h40c6.63,0 12,5.37 12,12s-5.37,12 -12,12H34c-6.63,0 -12,-5.37 -12,-12s5.37,-12 12,-12z"
+        android:strokeWidth="1.5"
+        android:strokeColor="#3A3A3F" />
+    <path
+        android:fillColor="#F5F5F7"
+        android:pathData="M39,51h16c1.66,0 3,1.34 3,3s-1.34,3 -3,3H39c-1.66,0 -3,-1.34 -3,-3s1.34,-3 3,-3z" />
+    <path
+        android:fillColor="#3186FF"
+        android:pathData="M69,50a4,4 0 1,0 0,8a4,4 0 1,0 0,-8z" />
+</vector>

@@ -1,0 +1,381 @@
+:root {
+  --bg-canvas: #000000;
+  --surface-island: #141416;
+  --surface-elevated: #1c1c1f;
+  --border-hairline: rgba(255, 255, 255, 0.08);
+  --border-highlight: rgba(255, 255, 255, 0.14);
+  --text-primary: #f5f5f7;
+  --text-secondary: rgba(245, 245, 247, 0.56);
+  --text-tertiary: rgba(245, 245, 247, 0.32);
+  --lyric-upcoming: #5c677d;
+  --lyric-sung: #f5e6c8;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+    "PingFang SC", "MiSans", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif;
+  --font-lyric: "Times New Roman", Times, "Noto Serif CJK SC", "Songti SC", "STSong",
+    "SimSun", Georgia, serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* 1600x720 统一比例坐标系：1rem 恒等于设计稿 16px，兼容手机高 DPR 屏幕 */
+html {
+  font-size: calc(min(100vw / 1600, 100vh / 720) * 16px);
+  width: 100%;
+  height: 100%;
+  background: var(--bg-canvas);
+}
+
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  cursor: default;
+}
+
+.screen {
+  width: 100vw;
+  height: 100vh;
+  padding: 2.75rem 4.5rem 2.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--bg-canvas);
+}
+
+/* 未播放音乐时收起歌词舞台，灵动岛与常驻图标自然居中保持视觉平衡 */
+.screen.no-lyrics {
+  justify-content: center;
+  gap: 5.5rem;
+}
+
+/* ---------------- 1. 顶部灵动岛胶囊 ---------------- */
+
+.island-stage {
+  height: 7.5rem;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.island-pill {
+  position: relative;
+  width: 17.5rem;
+  height: 5.5rem;
+  border-radius: 2.75rem;
+  background: var(--surface-island);
+  border: 1px solid var(--border-hairline);
+  box-shadow:
+    inset 0 1px 0 var(--border-highlight),
+    0 0.75rem 2.25rem rgba(0, 0, 0, 0.75);
+  will-change: width, height, border-radius, transform;
+  transition: border-color 0.32s ease, background-color 0.32s ease;
+}
+
+/* 音乐播放中专属：月光银白边缘微光呼吸层（仅动画 opacity，纯 GPU 合成） */
+.island-pill::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+  border: 1px solid rgba(245, 245, 247, 0.28);
+  box-shadow:
+    0 0 1.375rem rgba(245, 245, 247, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  opacity: 0;
+  will-change: opacity;
+  transition: opacity 0.6s ease;
+}
+
+.island-pill[data-music="true"][data-expanded="false"]::before {
+  animation: moonlightBreath 4s ease-in-out infinite;
+}
+
+@keyframes moonlightBreath {
+  0%,
+  100% {
+    opacity: 0.2;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.island-clip {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+}
+
+.island-pill[data-expanded="true"] {
+  background: var(--surface-elevated);
+  border-color: var(--island-border, var(--border-hairline));
+}
+
+.island-glow {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    70% 130% at 14% 50%,
+    var(--island-glow, rgba(255, 255, 255, 0.14)) 0%,
+    transparent 74%
+  );
+}
+
+/* 静默态：等宽数字简洁时间 */
+.island-idle {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 2rem;
+  will-change: opacity, transform;
+}
+
+.clock {
+  display: inline-flex;
+  align-items: baseline;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  line-height: 1;
+}
+
+.clock-hm {
+  font-size: 3rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.clock-sec {
+  font-size: 1.5rem;
+  font-weight: 400;
+  margin-left: 0.1875rem;
+  color: var(--text-tertiary);
+}
+
+/* 展开态：应用图标 + 提醒信息 + 低调时间 */
+.island-alert {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  padding: 0 1.875rem 0 1.5rem;
+  opacity: 0;
+  pointer-events: none;
+  will-change: opacity, transform;
+}
+
+.alert-icon-wrap {
+  width: 3.5rem;
+  height: 3.5rem;
+  border-radius: 1rem;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.alert-icon {
+  width: 2.625rem;
+  height: 2.625rem;
+  border-radius: 0.625rem;
+  object-fit: contain;
+  display: block;
+}
+
+.alert-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.alert-title {
+  font-size: 1.75rem;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.alert-subtitle {
+  font-size: 1.125rem;
+  font-weight: 400;
+  line-height: 1.2;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.alert-time {
+  font-size: 1.375rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  color: var(--text-tertiary);
+  flex-shrink: 0;
+}
+
+/* ---------------- 2. 中部 QQ 音乐单行当前歌词 ---------------- */
+
+.lyric-stage {
+  width: 100%;
+  max-width: 90rem;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.lyric-stage.is-hidden {
+  display: none;
+}
+
+.lyric-line-wrap {
+  width: 100%;
+  overflow: hidden;
+  padding: 0.25rem 1.5rem;
+  text-align: center;
+}
+
+/* 长歌词启用单行平滑滚动时左对齐起点，内边距大于羽化带以确保首尾字定格清晰 */
+.lyric-line-wrap.is-marquee {
+  padding: 0.25rem 3.5rem;
+  text-align: left;
+  -webkit-mask-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    #000 3.5%,
+    #000 96.5%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    #000 3.5%,
+    #000 96.5%,
+    transparent 100%
+  );
+}
+
+.lyric-line {
+  position: relative;
+  display: inline-block;
+  margin: 0;
+  font-family: var(--font-lyric);
+  font-size: 2.75rem;
+  font-weight: 400;
+  line-height: 1.32;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  will-change: transform;
+}
+
+/* 待唱部分：雾夜冷银蓝 */
+.lyric-base {
+  display: inline-block;
+  color: var(--lyric-upcoming);
+}
+
+/* 已唱高亮层：暖香槟月白，通过 clip-path 随歌曲进度自左向右平滑扫亮 */
+.lyric-fill {
+  position: absolute;
+  inset: 0;
+  color: var(--lyric-sung);
+  text-shadow: 0 0 0.875rem rgba(245, 230, 200, 0.24);
+  clip-path: inset(0 100% 0 0);
+  pointer-events: none;
+  will-change: clip-path;
+}
+
+/* ---------------- 3. 底部按需通知图标区 ---------------- */
+
+.dock-stage {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* 常规无通知时完全隐藏不占位 */
+.dock-stage.is-empty {
+  display: none;
+}
+
+.dock-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.75rem;
+}
+
+.dock-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.625rem;
+  will-change: transform, opacity;
+}
+
+.dock-slot {
+  width: 4.25rem;
+  height: 4.25rem;
+  border-radius: 1.25rem;
+  background: var(--surface-island);
+  border: 1px solid var(--app-border, rgba(255, 255, 255, 0.24));
+  box-shadow:
+    inset 0 1px 0 var(--border-highlight),
+    0 0 1.5rem var(--app-glow, rgba(255, 255, 255, 0.12));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dock-icon {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.625rem;
+  object-fit: contain;
+  display: block;
+}
+
+.dock-dot {
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 50%;
+  background: var(--app-color, #f5f5f7);
+  box-shadow: 0 0 0.5rem var(--app-color, #f5f5f7);
+}

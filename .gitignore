@@ -1,0 +1,13 @@
+# Rust 构建产物与运行时数据
+/pc-server/target/
+/pc-server/data/
+
+# 前端依赖
+/web-display/node_modules/
+
+# Android 构建产物
+/android-shell/.gradle/
+/android-shell/.kotlin/
+/android-shell/build/
+/android-shell/app/build/
+/android-shell/local.properties

@@ -1,0 +1,41 @@
+[package]
+name = "desk-status-bar"
+version = "0.1.0"
+edition = "2021"
+description = "桌面副屏状态条轻量本地服务（低内存、零轮询事件驱动）"
+
+[dependencies]
+axum = { version = "0.8", features = ["ws"] }
+notify = "8"
+png = "0.17"
+rust-embed = "8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "net", "process", "time", "fs"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = [
+    "Foundation",
+    "Foundation_Collections",
+    "Media_Control",
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Networking_WinHttp",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Registry",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_Threading",
+    "Win32_UI_Accessibility",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+# 极致压缩单文件可执行程序体积（目标 <= 15 MB）
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
