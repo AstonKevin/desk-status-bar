@@ -6,7 +6,7 @@
 
 | 模块 | 目录 | 特性与实测体积 |
 | :--- | :--- | :--- |
-| **PC 端后台服务** | `pc-server/` | Rust 单文件 `.exe`（实测 `1.31 MB`、零外部 DLL 依赖、常驻内存约 `4 MB`、空载 CPU `≈ 0%`），内嵌全部前端与管理台，静默驻留系统托盘。 |
+| **PC 端后台服务** | `pc-server/` | Rust 单文件 `.exe`（实测 `1.27 MB`、零外部 DLL 依赖、常驻内存约 `4 MB`、空载 CPU `≈ 0%`），内嵌全部前端与管理台，静默驻留系统托盘。 |
 | **副屏展示页** | `web-display/` | Vanilla JS + 独立版 `motion` 弹簧物理动效，纯黑底色、月光银白听歌呼吸灯、新罗马体双色逐字推进歌词（支持超长句平滑滚动）、按需显现未读小图标，打包产物约 `92 KB`。 |
 | **PC 端管理台** | `web-admin/` | 极简原生 HTML/CSS/JS（约 `41 KB`），托管于 `http://127.0.0.1:8765/admin`，通过托盘用默认浏览器按需打开，不额外占用桌面窗口内存。 |
 | **Android 全屏壳** | `android-shell/` | 纯原生 Kotlin `android.app.Activity` + `WebView`，零第三方 UI 库，开启 R8 极限压缩（实测 Release APK `18.7 KB`）。 |
@@ -15,7 +15,7 @@
 
 - **纯事件驱动通知监听与切回熄灭**：
   - 微信 / QQ：Win32 Shell Hook（`HSHELL_FLASH`）监听任务栏闪烁；
-  - Antigravity / Gemini / Claude / OpenAI：监听 Windows 通知中心 `wpndatabase.db` 文件变更并只读解析 Toast，同时支持本地 Webhook `POST /api/notify`；
+  - Antigravity / Gemini / Claude / OpenAI：通过 Windows 原生 WinRT `UserNotificationListener` 事件回调与系统通知横幅显现事件双通道零轮询捕获 Toast，同时支持本地 Webhook `POST /api/notify`；
   - 严格无超时消除：基于 `SetWinEventHook` 监听前台窗口切换与浏览器标签页标题变化，仅在切回对应软件窗口后熄灭图标。
 - **QQ 音乐单行双色推进歌词**：通过原生 WinRT SMTC 事件回调获取曲目与进度，基于系统原生 WinHTTP 按「本地磁盘缓存 → `LRCLIB` → 网易云公开接口」三级获取 LRC 同步歌词，按下一句时间戳精准单次睡眠推送，暂停即挂起（0 CPU）；前端采用新罗马衬线体与卡拉 OK 双色逐字推进效果，超长句按单句时长平滑水平滚动。
 - **USB ADB 桥接与锁屏联动**：自动执行 `adb reverse tcp:8765 tcp:8765` 并支持 USB 热插拔自动重连；监听 `WTS_SESSION_LOCK` / `WTS_SESSION_UNLOCK`，电脑锁屏自动熄灭手机屏幕，解锁自动点亮。

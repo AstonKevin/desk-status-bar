@@ -250,7 +250,7 @@ mod win32_impl {
     use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DeregisterShellHookWindow, DispatchMessageW,
-        GetForegroundWindow, GetMessageW, GetWindowTextW, GetWindowThreadProcessId,
+        GetForegroundWindow, GetMessageW, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
         PostQuitMessage, RegisterClassW, RegisterShellHookWindow, RegisterWindowMessageW,
         TranslateMessage, HICON, MSG, WINDOW_EX_STYLE, WNDCLASSW, WS_OVERLAPPED,
     };
@@ -258,6 +258,7 @@ mod win32_impl {
     // 标准 Win32 事件与 Shell Hook ABI 常量
     const HSHELL_FLASH: usize = 0x8006;
     const EVENT_SYSTEM_FOREGROUND: u32 = 0x0003;
+    const EVENT_OBJECT_SHOW: u32 = 0x8002;
     const EVENT_OBJECT_NAMECHANGE: u32 = 0x800C;
     const OBJID_WINDOW: i32 = 0;
     const CHILDID_SELF: i32 = 0;
@@ -286,7 +287,8 @@ mod win32_impl {
     pub fn foreground_window_info() -> Option<(String, String)> {
         unsafe {
             let hwnd = GetForegroundWindow();
-            if hwnd.0.is_null() {
+            // 排除空句柄与已最小化窗口，防止最小化后仍被误判为前台免打扰
+            if hwnd.0.is_null() || IsIconic(hwnd).as_bool() {
                 return None;
             }
             extract_window_info(hwnd)
@@ -374,6 +376,17 @@ mod win32_impl {
                 WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
             );
 
+            // 监听系统通知横幅窗口显现（作为 WinRT NotificationChanged 的零轮询纯事件兜底）
+            let hook_show = SetWinEventHook(
+                EVENT_OBJECT_SHOW,
+                EVENT_OBJECT_SHOW,
+                None,
+                Some(win_event_proc),
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+            );
+
             println!("[window_monitor] Win32 零轮询事件监听与系统托盘已启动");
 
             let mut msg = MSG::default();
@@ -387,6 +400,9 @@ mod win32_impl {
             }
             if !hook_name.0.is_null() {
                 let _ = UnhookWinEvent(hook_name);
+            }
+            if !hook_show.0.is_null() {
+                let _ = UnhookWinEvent(hook_show);
             }
             let icon_to_free = LOOP_CTX.with(|cell| {
                 cell.borrow_mut().take().and_then(|ctx| ctx.tray_icon)
@@ -492,6 +508,25 @@ mod win32_impl {
         _event_time: u32,
     ) {
         if hwnd.0.is_null() {
+            return;
+        }
+
+        if event == EVENT_OBJECT_SHOW {
+            // 仅捕获顶层窗口显现事件，识别系统通知横幅宿主并唤醒 WinRT 通知扫描
+            if id_object != OBJID_WINDOW || id_child != CHILDID_SELF {
+                return;
+            }
+            let mut pid: u32 = 0;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            if pid != 0 {
+                if let Some(proc_name) = query_process_name(pid) {
+                    if proc_name.eq_ignore_ascii_case("ShellExperienceHost.exe")
+                        || proc_name.eq_ignore_ascii_case("ShellHost.exe")
+                    {
+                        crate::collectors::win_notify::notify_toast_popup();
+                    }
+                }
+            }
             return;
         }
 

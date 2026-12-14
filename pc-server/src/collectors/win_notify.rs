@@ -1,121 +1,46 @@
 use crate::collectors::window_monitor;
 use crate::state::AppState;
-use notify::{Event, EventKind, RecursiveMode, Watcher};
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::collections::BTreeMap;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 
-/// Toast 连续写入 WAL 的轻量防抖窗口
-const NOTIFY_DEBOUNCE: Duration = Duration::from_millis(150);
+/// 合并同一条通知同时触发 WinRT 回调与系统弹窗事件的轻量防抖窗口
+const NOTIFY_DEBOUNCE: Duration = Duration::from_millis(120);
 
-#[derive(Debug)]
-struct ToastRecord {
-    id: i64,
-    primary_id: String,
-    payload_xml: String,
+#[derive(Debug, Clone, Copy)]
+enum NotifySignal {
+    Added(u32),
+    PopupShown,
 }
 
-/// 启动 Windows 通知中心轻量文件监听（零轮询，依赖 ReadDirectoryChangesW + 系统 winsqlite3.dll）
+#[derive(Debug, Clone)]
+struct ToastRecord {
+    id: u32,
+    app_name: String,
+    aumid: String,
+    plain_text: String,
+}
+
+static SIGNAL_TX: OnceLock<mpsc::UnboundedSender<NotifySignal>> = OnceLock::new();
+
+/// 供 window_monitor 在捕获到系统通知横幅窗口显现时零锁唤醒通知扫描
+pub fn notify_toast_popup() {
+    if let Some(tx) = SIGNAL_TX.get() {
+        let _ = tx.send(NotifySignal::PopupShown);
+    }
+}
+
+/// 启动 Windows 原生 WinRT 通知中心监听（零轮询：NotificationChanged 主回调 + 弹窗事件兜底）
 #[cfg(windows)]
 pub fn start(state: Arc<AppState>, rt: Handle) {
-    let Some(notif_dir) = resolve_notifications_dir() else {
-        println!("[win_notify] 未找到 LOCALAPPDATA 通知目录，跳过 Windows 通知中心监听");
-        return;
-    };
-
-    let db_path = notif_dir.join("wpndatabase.db");
-    if !db_path.exists() {
-        println!(
-            "[win_notify] 未检测到 {}，跳过 Windows 通知中心监听",
-            db_path.display()
-        );
-        return;
-    }
-
-    let (tx, mut rx) = mpsc::unbounded_channel::<()>();
-
-    let mut watcher = match notify::recommended_watcher(move |res: notify::Result<Event>| {
-        let Ok(event) = res else { return };
-        if !matches!(event.kind, EventKind::Modify(_) | EventKind::Create(_)) {
-            return;
-        }
-        let touches_wpn_db = event.paths.iter().any(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .map(|name| name.to_ascii_lowercase().starts_with("wpndatabase.db"))
-                .unwrap_or(false)
-        });
-        if touches_wpn_db {
-            let _ = tx.send(());
-        }
-    }) {
-        Ok(w) => w,
-        Err(err) => {
-            eprintln!("[win_notify] 创建文件监听器失败: {err}");
-            return;
-        }
-    };
-
-    if let Err(err) = watcher.watch(&notif_dir, RecursiveMode::NonRecursive) {
-        eprintln!("[win_notify] 监听目录 {} 失败: {err}", notif_dir.display());
-        return;
-    }
-
-    let tmp_dir = state.data_dir.join(".tmp_wpn");
+    let (tx, rx) = mpsc::unbounded_channel::<NotifySignal>();
+    let _ = SIGNAL_TX.set(tx.clone());
 
     rt.spawn(async move {
-        // 保持 watcher 在任务生命周期内持续存活，避免被提前释放
-        let _keep_watcher_alive = watcher;
-
-        // 读取启动时刻的最大通知 ID 作为水位线，绝不重复推送开机前的历史通知
-        let init_db = db_path.clone();
-        let init_tmp = tmp_dir.clone();
-        let mut last_seen_id = tokio::task::spawn_blocking(move || {
-            winsqlite::query_max_notification_id(&init_db, &init_tmp).unwrap_or(0)
-        })
-        .await
-        .unwrap_or(0);
-
-        println!(
-            "[win_notify] Windows 通知中心零轮询监听已启动（基准水位 Id={}）",
-            last_seen_id
-        );
-
-        while rx.recv().await.is_some() {
-            // 合并同一条 Toast 触发的多次短时 WAL 写入事件
-            tokio::time::sleep(NOTIFY_DEBOUNCE).await;
-            while rx.try_recv().is_ok() {}
-
-            let q_db = db_path.clone();
-            let q_tmp = tmp_dir.clone();
-            let after_id = last_seen_id;
-
-            let records = match tokio::task::spawn_blocking(move || {
-                winsqlite::query_new_toasts(&q_db, &q_tmp, after_id)
-            })
-            .await
-            {
-                Ok(Ok(list)) => list,
-                Ok(Err(err)) => {
-                    eprintln!("[win_notify] 读取 wpndatabase.db 失败: {err}");
-                    continue;
-                }
-                Err(_) => continue,
-            };
-
-            if records.is_empty() {
-                continue;
-            }
-
-            for record in records {
-                if record.id > last_seen_id {
-                    last_seen_id = record.id;
-                }
-                dispatch_toast_record(&state, &record).await;
-            }
+        if let Err(err) = winrt_impl::run_listener_loop(state, tx, rx).await {
+            eprintln!("[win_notify] Windows 通知监听未启用: {err}");
         }
     });
 }
@@ -123,19 +48,9 @@ pub fn start(state: Arc<AppState>, rt: Handle) {
 #[cfg(not(windows))]
 pub fn start(_state: Arc<AppState>, _rt: Handle) {}
 
-#[cfg(windows)]
-fn resolve_notifications_dir() -> Option<PathBuf> {
-    let local_app_data = std::env::var_os("LOCALAPPDATA")?;
-    let dir = PathBuf::from(local_app_data)
-        .join("Microsoft")
-        .join("Windows")
-        .join("Notifications");
-    dir.exists().then_some(dir)
-}
-
 async fn dispatch_toast_record(state: &Arc<AppState>, record: &ToastRecord) {
-    let plain_text = extract_toast_plain_text(&record.payload_xml);
-    let haystack = format!("{} {}", record.primary_id, plain_text).to_ascii_lowercase();
+    let haystack = format!("{} {} {}", record.app_name, record.aumid, record.plain_text)
+        .to_ascii_lowercase();
 
     let candidates = {
         let cfg = state.config.read().await;
@@ -159,7 +74,7 @@ async fn dispatch_toast_record(state: &Arc<AppState>, record: &ToastRecord) {
     let fg_info = window_monitor::current_foreground_window_info();
 
     for rule in candidates {
-        // 若用户当前前台窗口正好已经是该目标应用，免打扰跳过推送
+        // 若用户当前前台窗口正好已经是该目标应用（且未最小化），免打扰跳过推送
         if let Some((ref proc_name, ref title)) = fg_info {
             if window_monitor::matches_window_rule(&rule, proc_name, title) {
                 continue;
@@ -174,289 +89,235 @@ async fn dispatch_toast_record(state: &Arc<AppState>, record: &ToastRecord) {
     }
 }
 
-/// 轻量提取 Toast XML 中的可见文本内容（无额外 XML 依赖）
-fn extract_toast_plain_text(xml: &str) -> String {
-    let mut out = String::with_capacity(xml.len().min(512));
-    let mut in_tag = false;
-
-    for ch in xml.chars() {
-        match ch {
-            '<' => {
-                if !in_tag && !out.ends_with(' ') {
-                    out.push(' ');
-                }
-                in_tag = true;
-            }
-            '>' => in_tag = false,
-            _ if !in_tag => out.push(ch),
-            _ => {}
-        }
-    }
-
-    out.replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&apos;", "'")
-}
-
-/// 动态加载 Windows 10/11 系统自带 winsqlite3.dll 进行极简只读 SQLite 查询（零 C 编译依赖、省 ~800KB 体积）
 #[cfg(windows)]
-mod winsqlite {
+mod winrt_impl {
     use super::*;
-    use std::ffi::{c_char, c_int, c_void, CString};
-    use std::sync::OnceLock;
-    use windows::core::{s, w};
-    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+    use windows::Foundation::TypedEventHandler;
+    use windows::UI::Notifications::Management::{
+        UserNotificationListener, UserNotificationListenerAccessStatus,
+    };
+    use windows::UI::Notifications::{
+        KnownNotificationBindings, NotificationKinds, UserNotification,
+        UserNotificationChangedEventArgs, UserNotificationChangedKind,
+    };
+    use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 
-    const SQLITE_OK: c_int = 0;
-    const SQLITE_ROW: c_int = 100;
-    const SQLITE_OPEN_READONLY: c_int = 0x0000_0001;
-    const SQLITE_OPEN_NOMUTEX: c_int = 0x0000_8000;
+    pub async fn run_listener_loop(
+        state: Arc<AppState>,
+        tx: mpsc::UnboundedSender<NotifySignal>,
+        mut rx: mpsc::UnboundedReceiver<NotifySignal>,
+    ) -> Result<(), String> {
+        let listener = tokio::task::spawn_blocking(init_listener)
+            .await
+            .map_err(|e| format!("初始化通知监听线程异常: {e}"))??;
 
-    type FnOpenV2 =
-        unsafe extern "system" fn(*const c_char, *mut *mut c_void, c_int, *const c_char) -> c_int;
-    type FnBusyTimeout = unsafe extern "system" fn(*mut c_void, c_int) -> c_int;
-    type FnPrepareV2 = unsafe extern "system" fn(
-        *mut c_void,
-        *const c_char,
-        c_int,
-        *mut *mut c_void,
-        *mut *const c_char,
-    ) -> c_int;
-    type FnBindInt64 = unsafe extern "system" fn(*mut c_void, c_int, i64) -> c_int;
-    type FnStep = unsafe extern "system" fn(*mut c_void) -> c_int;
-    type FnColumnInt64 = unsafe extern "system" fn(*mut c_void, c_int) -> i64;
-    type FnColumnBlob = unsafe extern "system" fn(*mut c_void, c_int) -> *const c_void;
-    type FnColumnBytes = unsafe extern "system" fn(*mut c_void, c_int) -> c_int;
-    type FnFinalize = unsafe extern "system" fn(*mut c_void) -> c_int;
-    type FnClose = unsafe extern "system" fn(*mut c_void) -> c_int;
+        // 订阅 WinRT NotificationChanged 实时事件回调（覆盖静默与弹窗通知）
+        let tx_cb = tx.clone();
+        let _event_token = listener
+            .NotificationChanged(&TypedEventHandler::<
+                UserNotificationListener,
+                UserNotificationChangedEventArgs,
+            >::new(move |_, args| {
+                if let Some(args) = args.as_ref() {
+                    if args.ChangeKind().ok() == Some(UserNotificationChangedKind::Added) {
+                        let id = args.UserNotificationId().unwrap_or(0);
+                        let _ = tx_cb.send(NotifySignal::Added(id));
+                    }
+                }
+                Ok(())
+            }))
+            .ok();
 
-    struct WinSqliteApi {
-        open_v2: FnOpenV2,
-        busy_timeout: FnBusyTimeout,
-        prepare_v2: FnPrepareV2,
-        bind_int64: FnBindInt64,
-        step: FnStep,
-        column_int64: FnColumnInt64,
-        column_blob: FnColumnBlob,
-        column_bytes: FnColumnBytes,
-        finalize: FnFinalize,
-        close: FnClose,
-    }
-
-    static API: OnceLock<Result<WinSqliteApi, String>> = OnceLock::new();
-
-    fn get_api() -> Result<&'static WinSqliteApi, String> {
-        API.get_or_init(|| unsafe {
-            let hmod = LoadLibraryW(w!("winsqlite3.dll"))
-                .map_err(|e| format!("无法加载系统 winsqlite3.dll: {e}"))?;
-
-            macro_rules! load_fn {
-                ($name:literal, $ty:ty) => {{
-                    let ptr = GetProcAddress(hmod, s!($name))
-                        .ok_or_else(|| format!("winsqlite3.dll 缺少导出函数 {}", $name))?;
-                    std::mem::transmute::<_, $ty>(ptr)
-                }};
-            }
-
-            Ok(WinSqliteApi {
-                open_v2: load_fn!("sqlite3_open_v2", FnOpenV2),
-                busy_timeout: load_fn!("sqlite3_busy_timeout", FnBusyTimeout),
-                prepare_v2: load_fn!("sqlite3_prepare_v2", FnPrepareV2),
-                bind_int64: load_fn!("sqlite3_bind_int64", FnBindInt64),
-                step: load_fn!("sqlite3_step", FnStep),
-                column_int64: load_fn!("sqlite3_column_int64", FnColumnInt64),
-                column_blob: load_fn!("sqlite3_column_blob", FnColumnBlob),
-                column_bytes: load_fn!("sqlite3_column_bytes", FnColumnBytes),
-                finalize: load_fn!("sqlite3_finalize", FnFinalize),
-                close: load_fn!("sqlite3_close", FnClose),
-            })
+        // 读取启动时刻的最大通知 ID 作为水位线，绝不重放启动前的历史通知
+        let init_listener_ref = listener.clone();
+        let mut last_seen_id = tokio::task::spawn_blocking(move || {
+            fetch_toast_records(&init_listener_ref)
+                .map(|list| list.into_iter().map(|r| r.id).max().unwrap_or(0))
+                .unwrap_or(0)
         })
-        .as_ref()
-        .map_err(|e| e.clone())
-    }
+        .await
+        .unwrap_or(0);
 
-    struct DbGuard {
-        api: &'static WinSqliteApi,
-        raw: *mut c_void,
-    }
-
-    impl Drop for DbGuard {
-        fn drop(&mut self) {
-            if !self.raw.is_null() {
-                unsafe {
-                    (self.api.close)(self.raw);
-                }
-            }
-        }
-    }
-
-    struct StmtGuard {
-        api: &'static WinSqliteApi,
-        raw: *mut c_void,
-    }
-
-    impl Drop for StmtGuard {
-        fn drop(&mut self) {
-            if !self.raw.is_null() {
-                unsafe {
-                    (self.api.finalize)(self.raw);
-                }
-            }
-        }
-    }
-
-    fn open_readonly(path: &Path) -> Result<DbGuard, String> {
-        let api = get_api()?;
-        let path_str = path.to_string_lossy();
-        let c_path = CString::new(path_str.as_ref()).map_err(|_| "数据库路径含非法 NUL 字符")?;
-        let mut db: *mut c_void = std::ptr::null_mut();
-
-        let rc = unsafe {
-            (api.open_v2)(
-                c_path.as_ptr(),
-                &mut db,
-                SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX,
-                std::ptr::null(),
-            )
-        };
-        if rc != SQLITE_OK || db.is_null() {
-            if !db.is_null() {
-                unsafe { (api.close)(db) };
-            }
-            return Err(format!("打开只读 SQLite 失败（错误码 {rc}）"));
-        }
-
-        unsafe {
-            (api.busy_timeout)(db, 300);
-        }
-        Ok(DbGuard { api, raw: db })
-    }
-
-    /// 优先直接只读打开；遇到系统写锁冲突时自动安全回退临时快照查询
-    fn with_readonly_db<T, F>(db_path: &Path, tmp_dir: &Path, op: F) -> Result<T, String>
-    where
-        F: Fn(&DbGuard) -> Result<T, String>,
-    {
-        if let Ok(conn) = open_readonly(db_path) {
-            if let Ok(val) = op(&conn) {
-                return Ok(val);
-            }
-        }
-
-        fs::create_dir_all(tmp_dir).map_err(|e| format!("创建临时快照目录失败: {e}"))?;
-        let snap_db = tmp_dir.join("wpndatabase.db");
-        let snap_wal = tmp_dir.join("wpndatabase.db-wal");
-        let snap_shm = tmp_dir.join("wpndatabase.db-shm");
-
-        fs::copy(db_path, &snap_db).map_err(|e| format!("复制 wpndatabase.db 失败: {e}"))?;
-        let src_wal = db_path.with_file_name("wpndatabase.db-wal");
-        if src_wal.exists() {
-            let _ = fs::copy(&src_wal, &snap_wal);
-        }
-        let src_shm = db_path.with_file_name("wpndatabase.db-shm");
-        if src_shm.exists() {
-            let _ = fs::copy(&src_shm, &snap_shm);
-        }
-
-        let res = open_readonly(&snap_db).and_then(|conn| op(&conn));
-
-        let _ = fs::remove_file(&snap_db);
-        let _ = fs::remove_file(&snap_wal);
-        let _ = fs::remove_file(&snap_shm);
-        res
-    }
-
-    pub fn query_max_notification_id(db_path: &Path, tmp_dir: &Path) -> Result<i64, String> {
-        with_readonly_db(db_path, tmp_dir, |db| unsafe {
-            let sql = CString::new("SELECT COALESCE(MAX(Id), 0) FROM Notification").unwrap();
-            let mut raw_stmt: *mut c_void = std::ptr::null_mut();
-            let rc = (db.api.prepare_v2)(
-                db.raw,
-                sql.as_ptr(),
-                -1,
-                &mut raw_stmt,
-                std::ptr::null_mut(),
-            );
-            if rc != SQLITE_OK || raw_stmt.is_null() {
-                return Err(format!("准备 MAX(Id) 查询失败（错误码 {rc}）"));
-            }
-            let stmt = StmtGuard {
-                api: db.api,
-                raw: raw_stmt,
-            };
-
-            if (db.api.step)(stmt.raw) == SQLITE_ROW {
-                Ok((db.api.column_int64)(stmt.raw, 0))
+        println!(
+            "[win_notify] WinRT 通知中心零轮询监听已启动（基准水位 Id={}，回调={}）",
+            last_seen_id,
+            if _event_token.is_some() {
+                "已订阅"
             } else {
-                Ok(0)
+                "弹窗事件兜底"
             }
-        })
-    }
+        );
 
-    pub fn query_new_toasts(
-        db_path: &Path,
-        tmp_dir: &Path,
-        after_id: i64,
-    ) -> Result<Vec<ToastRecord>, String> {
-        with_readonly_db(db_path, tmp_dir, |db| unsafe {
-            let sql = CString::new(
-                "SELECT n.Id, COALESCE(h.PrimaryId, ''), n.Payload \
-                 FROM Notification n \
-                 LEFT JOIN NotificationHandler h ON n.HandlerId = h.RecordId \
-                 WHERE n.Id > ?1 AND LOWER(COALESCE(n.Type, '')) = 'toast' \
-                 ORDER BY n.Id ASC \
-                 LIMIT 32",
-            )
-            .unwrap();
-
-            let mut raw_stmt: *mut c_void = std::ptr::null_mut();
-            let rc = (db.api.prepare_v2)(
-                db.raw,
-                sql.as_ptr(),
-                -1,
-                &mut raw_stmt,
-                std::ptr::null_mut(),
-            );
-            if rc != SQLITE_OK || raw_stmt.is_null() {
-                return Err(format!("准备 Toast 查询失败（错误码 {rc}）"));
+        while let Some(first) = rx.recv().await {
+            let mut added_ids = Vec::new();
+            if let NotifySignal::Added(id) = first {
+                if id > 0 {
+                    added_ids.push(id);
+                }
             }
-            let stmt = StmtGuard {
-                api: db.api,
-                raw: raw_stmt,
+
+            // 合并同一通知同时触发回调与弹窗窗口显现的双重信号
+            tokio::time::sleep(NOTIFY_DEBOUNCE).await;
+            while let Ok(sig) = rx.try_recv() {
+                if let NotifySignal::Added(id) = sig {
+                    if id > 0 {
+                        added_ids.push(id);
+                    }
+                }
+            }
+
+            let l_ref = listener.clone();
+            let after_id = last_seen_id;
+            let records = match tokio::task::spawn_blocking(move || {
+                collect_new_toasts(&l_ref, after_id, &added_ids)
+            })
+            .await
+            {
+                Ok(Ok(list)) => list,
+                Ok(Err(err)) => {
+                    eprintln!("[win_notify] 读取系统通知失败: {err}");
+                    continue;
+                }
+                Err(_) => continue,
             };
 
-            if (db.api.bind_int64)(stmt.raw, 1, after_id) != SQLITE_OK {
-                return Err("绑定查询参数失败".to_string());
+            for record in records {
+                if record.id > last_seen_id {
+                    last_seen_id = record.id;
+                }
+                dispatch_toast_record(&state, &record).await;
             }
+        }
 
-            let mut list = Vec::new();
-            while (db.api.step)(stmt.raw) == SQLITE_ROW {
-                let id = (db.api.column_int64)(stmt.raw, 0);
-                let primary_id = read_column_utf8(db.api, stmt.raw, 1);
-                let payload_xml = read_column_utf8(db.api, stmt.raw, 2);
-                list.push(ToastRecord {
-                    id,
-                    primary_id,
-                    payload_xml,
-                });
-            }
-            Ok(list)
-        })
+        Ok(())
     }
 
-    /// 通用兼容 BLOB / TEXT 列的 UTF-8 字节读取
-    unsafe fn read_column_utf8(api: &WinSqliteApi, stmt: *mut c_void, col: c_int) -> String {
-        let len = (api.column_bytes)(stmt, col);
-        if len <= 0 {
-            return String::new();
+    fn init_listener() -> Result<UserNotificationListener, String> {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         }
-        let ptr = (api.column_blob)(stmt, col) as *const u8;
-        if ptr.is_null() {
-            return String::new();
+
+        let listener = UserNotificationListener::Current()
+            .map_err(|e| format!("获取 UserNotificationListener 失败: {e}"))?;
+
+        let status = listener
+            .GetAccessStatus()
+            .unwrap_or(UserNotificationListenerAccessStatus::Unspecified);
+
+        let effective_status = if status == UserNotificationListenerAccessStatus::Allowed {
+            status
+        } else {
+            listener
+                .RequestAccessAsync()
+                .and_then(|op| op.get())
+                .unwrap_or(status)
+        };
+
+        if effective_status != UserNotificationListenerAccessStatus::Allowed {
+            return Err(format!(
+                "系统未授权访问通知中心（当前状态: {:?}）",
+                effective_status
+            ));
         }
-        let bytes = std::slice::from_raw_parts(ptr, len as usize);
-        String::from_utf8_lossy(bytes).into_owned()
+
+        Ok(listener)
+    }
+
+    /// 汇总新到达的 Toast：优先按回调 ID 直读，再结合全量 Toast 列表补漏并按 ID 升序去重
+    fn collect_new_toasts(
+        listener: &UserNotificationListener,
+        after_id: u32,
+        hint_ids: &[u32],
+    ) -> Result<Vec<ToastRecord>, String> {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        }
+
+        let mut merged: BTreeMap<u32, ToastRecord> = BTreeMap::new();
+
+        for &id in hint_ids {
+            if id <= after_id || merged.contains_key(&id) {
+                continue;
+            }
+            if let Ok(notif) = listener.GetNotification(id) {
+                if let Some(rec) = extract_toast_record(&notif) {
+                    merged.insert(rec.id, rec);
+                }
+            }
+        }
+
+        for rec in fetch_toast_records(listener)? {
+            if rec.id > after_id {
+                merged.entry(rec.id).or_insert(rec);
+            }
+        }
+
+        Ok(merged.into_values().collect())
+    }
+
+    fn fetch_toast_records(listener: &UserNotificationListener) -> Result<Vec<ToastRecord>, String> {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        }
+
+        let list = listener
+            .GetNotificationsAsync(NotificationKinds::Toast)
+            .map_err(|e| format!("请求系统 Toast 列表失败: {e}"))?
+            .get()
+            .map_err(|e| format!("等待系统 Toast 列表返回失败: {e}"))?;
+
+        let mut out = Vec::new();
+        for notif in list {
+            if let Some(rec) = extract_toast_record(&notif) {
+                out.push(rec);
+            }
+        }
+        Ok(out)
+    }
+
+    fn extract_toast_record(notif: &UserNotification) -> Option<ToastRecord> {
+        let id = notif.Id().ok()?;
+
+        let (app_name, aumid) = match notif.AppInfo() {
+            Ok(info) => {
+                let name = info
+                    .DisplayInfo()
+                    .and_then(|d| d.DisplayName())
+                    .map(|s| s.to_string_lossy())
+                    .unwrap_or_default();
+                let id_str = info
+                    .AppUserModelId()
+                    .map(|s| s.to_string_lossy())
+                    .unwrap_or_default();
+                (name, id_str)
+            }
+            Err(_) => (String::new(), String::new()),
+        };
+
+        let mut texts = Vec::new();
+        if let (Ok(template), Ok(inner)) = (
+            KnownNotificationBindings::ToastGeneric(),
+            notif.Notification(),
+        ) {
+            if let Ok(binding) = inner.Visual().and_then(|v| v.GetBinding(&template)) {
+                if let Ok(elements) = binding.GetTextElements() {
+                    for el in elements {
+                        if let Ok(t) = el.Text() {
+                            let s = t.to_string_lossy();
+                            if !s.trim().is_empty() {
+                                texts.push(s);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Some(ToastRecord {
+            id,
+            app_name,
+            aumid,
+            plain_text: texts.join(" "),
+        })
     }
 }
