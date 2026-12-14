@@ -250,9 +250,10 @@ mod win32_impl {
     use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DeregisterShellHookWindow, DispatchMessageW,
-        GetForegroundWindow, GetMessageW, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
-        PostQuitMessage, RegisterClassW, RegisterShellHookWindow, RegisterWindowMessageW,
-        TranslateMessage, HICON, MSG, WINDOW_EX_STYLE, WNDCLASSW, WS_OVERLAPPED,
+        GetClassNameW, GetForegroundWindow, GetMessageW, GetWindowTextW,
+        GetWindowThreadProcessId, IsIconic, PostQuitMessage, RegisterClassW,
+        RegisterShellHookWindow, RegisterWindowMessageW, TranslateMessage, HICON, MSG,
+        WINDOW_EX_STYLE, WNDCLASSW, WS_OVERLAPPED,
     };
 
     // 标准 Win32 事件与 Shell Hook ABI 常量
@@ -512,28 +513,20 @@ mod win32_impl {
         }
 
         if event == EVENT_OBJECT_SHOW {
-            // 仅捕获顶层窗口显现事件，识别系统通知横幅宿主并唤醒 WinRT 通知扫描
-            if id_object != OBJID_WINDOW || id_child != CHILDID_SELF {
-                return;
-            }
-            let mut pid: u32 = 0;
-            GetWindowThreadProcessId(hwnd, Some(&mut pid));
-            if pid != 0 {
-                if let Some(proc_name) = query_process_name(pid) {
-                    if proc_name.eq_ignore_ascii_case("ShellExperienceHost.exe")
-                        || proc_name.eq_ignore_ascii_case("ShellHost.exe")
-                    {
-                        crate::collectors::win_notify::notify_toast_popup();
-                    }
-                }
+            if id_object == OBJID_WINDOW && id_child == CHILDID_SELF {
+                check_and_wake_toast_banner(hwnd);
             }
             return;
         }
 
         if event == EVENT_OBJECT_NAMECHANGE {
-            // 仅响应当前前台顶层窗口自身标题变化，彻底屏蔽无关子控件事件
-            if id_object != OBJID_WINDOW || id_child != CHILDID_SELF || hwnd != GetForegroundWindow()
-            {
+            if id_object != OBJID_WINDOW || id_child != CHILDID_SELF {
+                return;
+            }
+            // Windows 11 通知横幅窗口（ShellExperienceHost / CoreWindow）不抢焦点，
+            // 弹出新通知时以非前台窗口触发 EVENT_OBJECT_NAMECHANGE（标题如“新通知”）
+            if hwnd != GetForegroundWindow() {
+                check_and_wake_toast_banner(hwnd);
                 return;
             }
         }
@@ -552,6 +545,39 @@ mod win32_impl {
                 let _ = ctx.tx.send(event);
             }
         });
+    }
+
+    /// 识别 Windows 10/11 系统通知横幅窗口（先按 CoreWindow 类名极速过滤，几乎零开销）
+    unsafe fn check_and_wake_toast_banner(hwnd: HWND) {
+        let mut class_buf = [0u16; 64];
+        let class_len = GetClassNameW(hwnd, &mut class_buf);
+        if class_len <= 0 {
+            return;
+        }
+        let class_name = String::from_utf16_lossy(&class_buf[..class_len as usize]);
+        if !class_name.eq_ignore_ascii_case("Windows.UI.Core.CoreWindow") {
+            return;
+        }
+
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == 0 {
+            return;
+        }
+        let Some(proc_name) = query_process_name(pid) else {
+            return;
+        };
+        if !proc_name.eq_ignore_ascii_case("ShellExperienceHost.exe")
+            && !proc_name.eq_ignore_ascii_case("ShellHost.exe")
+        {
+            return;
+        }
+
+        let title = query_window_title(hwnd);
+        let title_lower = title.to_ascii_lowercase();
+        if title.contains("通知") || title_lower.contains("notification") {
+            crate::collectors::win_notify::notify_toast_popup();
+        }
     }
 
     /// 提取指定窗口的进程文件名（如 WeChat.exe）与窗口标题
