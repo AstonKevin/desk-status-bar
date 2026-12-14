@@ -1,18 +1,25 @@
 import { animate } from "motion";
 import "./style.css";
+import "./themes.css";
+import {
+  buildThemeMarkup,
+  normalizeThemeId,
+  syncLangeClockHands,
+  updateSolariDigits,
+} from "./themes.js";
 
-// ---------------- 动效参数（对齐 DESIGN.md） ----------------
+// ---------------- 动效参数（丝滑缓动，无生硬瞬切） ----------------
 
 const SPRING_EXPAND = { type: "spring", stiffness: 360, damping: 28, mass: 0.9 };
 const SPRING_COLLAPSE = { type: "spring", stiffness: 320, damping: 32, mass: 0.95 };
 const SPRING_BADGE = { type: "spring", stiffness: 420, damping: 30, mass: 0.8 };
-const ISLAND_HOLD_MS = 3200;
+const ALERT_HOLD_MS = 3200;
+const WS_HEARTBEAT_TIMEOUT_MS = 45000;
 
-// 灵动岛几何尺寸（单位 rem，1rem = 1600x720 设计稿中的 16px）
+// 灵动岛几何尺寸（单位 rem，总画布恒为 50rem x 22.5rem，800x360 视口下 1rem = 16px）
 const ISLAND_IDLE_REM = { width: 17.5, height: 5.5, radius: 2.75 };
 const ISLAND_EXPANDED_REM = { width: 35, height: 7.25, radius: 3.625 };
 
-// 离线默认占位列表（后端未连上前仍保持干净结构）
 const FALLBACK_APPS = [
   { id: "wechat", name: "微信", icon_url: "/icons/wechat.svg", color: "#07C160", unread: false },
   { id: "qq", name: "QQ", icon_url: "/icons/qq.svg", color: "#12B7F5", unread: false },
@@ -22,53 +29,62 @@ const FALLBACK_APPS = [
   { id: "openai", name: "OpenAI", icon_url: "/icons/openai.svg", color: "#E5E5EA", unread: false },
 ];
 
-// ---------------- DOM 引用 ----------------
+// ---------------- 根容器与当前主题 DOM 引用 ----------------
 
-const screenEl = document.getElementById("screen");
-const islandPillEl = document.getElementById("island-pill");
-const islandGlowEl = document.getElementById("island-glow");
-const islandIdleEl = document.getElementById("island-idle");
-const islandAlertEl = document.getElementById("island-alert");
-const clockHmEl = document.getElementById("clock-hm");
-const clockSecEl = document.getElementById("clock-sec");
-const alertIconEl = document.getElementById("alert-icon");
-const alertTitleEl = document.getElementById("alert-title");
-const alertSubtitleEl = document.getElementById("alert-subtitle");
-const alertTimeEl = document.getElementById("alert-time");
-const lyricStageEl = document.getElementById("lyric-stage");
-const lyricWrapEl = document.querySelector(".lyric-line-wrap");
-const lyricLineEl = document.getElementById("lyric-line");
-const lyricBaseEl = document.getElementById("lyric-base");
-const lyricFillEl = document.getElementById("lyric-fill");
-const dockStageEl = document.querySelector(".dock-stage");
-const dockStripEl = document.getElementById("dock-strip");
+const themeStageEl = document.getElementById("theme-stage");
+let dom = {};
 
-// ---------------- 运行状态 ----------------
+// ---------------- 全局事实状态（跨主题切换零丢失） ----------------
 
 const appsMap = new Map();
 const dockNodeMap = new Map();
+const dockExtinguishTimers = new Map();
+
+let currentTheme = "island";
+let themeSwitchSeq = 0;
+let isMounted = false;
 
 let isIslandExpanded = false;
-let collapseTimerId = null;
-let lastHmText = "";
-let lastSecText = "";
+let alertHideTimerId = null;
+
+let lastClockHh = "";
+let lastClockMm = "";
+let lastClockSs = "";
+
+let latestLyrics = null;
+let latestLyricsAt = 0;
+
 let lastLyricLine = "";
-let lastLyricPlaying = false;
+let lastLyricShowing = false;
 let lastLyricDurationMs = 0;
-let lyricTransitionSeq = 0;
+let lastLyricTotalMs = 0;
+let lastLyricElapsedMs = 0;
+let lastLyricSyncedAt = 0;
+let lastLyricSyncSeq = -1;
+
+let lastTrackKey = "";
+let lastTrackSyncSeq = -1;
+let trackPlaying = false;
+let trackBasePosMs = 0;
+let trackDurationMs = 0;
+let trackSyncedAt = 0;
+
 let lyricScrollAnim = null;
-let lyricSweepAnim = null;
+let progressFillAnim = null;
+let progressCarrierAnim = null;
+
+let wsSocket = null;
 let wsReconnectDelay = 1500;
+let wsReconnectTimerId = null;
+let wsHeartbeatTimerId = null;
 
 // ---------------- 工具函数 ----------------
 
-/** 获取当前根元素 1rem 对应的实际 CSS 像素值 */
 function getRemPx() {
   const value = parseFloat(getComputedStyle(document.documentElement).fontSize);
   return Number.isFinite(value) && value > 0 ? value : 16;
 }
 
-/** 将 #RRGGBB 颜色转换为 rgba()，避免旧版 Android WebView 不支持 color-mix */
 function hexToRgba(hex, alpha) {
   if (typeof hex !== "string") return `rgba(245, 245, 247, ${alpha})`;
   const clean = hex.trim().replace("#", "");
@@ -88,30 +104,195 @@ function hexToRgba(hex, alpha) {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-/** 精确到秒边界的轻量数字时钟（不空转、仅在字符变化时写 DOM） */
-function tickClock() {
+function formatMs(ms) {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const m = String(Math.floor(totalSec / 60)).padStart(2, "0");
+  const s = String(totalSec % 60).padStart(2, "0");
+  return `${m}:${s}`;
+}
+
+function currentTrackPosMs() {
+  if (!trackPlaying || trackDurationMs <= 0) return trackBasePosMs;
+  const delta = trackSyncedAt > 0 ? Math.max(0, performance.now() - trackSyncedAt) : 0;
+  return Math.min(trackDurationMs, trackBasePosMs + delta);
+}
+
+// ---------------- 主题挂载与电影级交叉幕暗切换 ----------------
+
+function queryThemeDom() {
+  const screen = themeStageEl.querySelector(".screen");
+  dom = {
+    screen,
+    islandPill: themeStageEl.querySelector("#island-pill"),
+    islandGlow: themeStageEl.querySelector("#island-glow"),
+    islandIdle: themeStageEl.querySelector("#island-idle"),
+    islandAlert: themeStageEl.querySelector("#island-alert"),
+    alertBox: themeStageEl.querySelector("[data-alert-box]"),
+    alertIcon: themeStageEl.querySelector("[data-alert-icon]"),
+    alertTitle: themeStageEl.querySelector("[data-alert-title]"),
+    alertSubtitle: themeStageEl.querySelector("[data-alert-subtitle]"),
+    alertTime: themeStageEl.querySelector("[data-alert-time]"),
+    lyricStage: themeStageEl.querySelector("[data-lyric-stage]"),
+    lyricWrap: themeStageEl.querySelector("[data-lyric-wrap]"),
+    lyricLine: themeStageEl.querySelector("[data-lyric-line]"),
+    lyricBase: themeStageEl.querySelector("[data-lyric-base]"),
+    lyricFill: themeStageEl.querySelector("[data-lyric-fill]"),
+    dockStage: themeStageEl.querySelector("[data-dock-stage]"),
+    dockStrip: themeStageEl.querySelector("[data-dock-strip]"),
+    trackProgress: themeStageEl.querySelector("[data-track-progress]"),
+    progressFill: themeStageEl.querySelector("[data-progress-fill]"),
+    progressCarrier: themeStageEl.querySelector("[data-progress-carrier]"),
+    vfdSegs: Array.from(themeStageEl.querySelectorAll("[data-vfd-seg]")),
+    tonearm: themeStageEl.querySelector("[data-tonearm]"),
+    trackTimeEls: Array.from(themeStageEl.querySelectorAll("[data-track-time]")),
+    clockHhEls: Array.from(themeStageEl.querySelectorAll("[data-clock-hh]")),
+    clockMmEls: Array.from(themeStageEl.querySelectorAll("[data-clock-mm]")),
+    clockSsEls: Array.from(themeStageEl.querySelectorAll("[data-clock-ss]")),
+    clockDigits: {
+      d0: Array.from(themeStageEl.querySelectorAll("[data-clock-d0]")),
+      d1: Array.from(themeStageEl.querySelectorAll("[data-clock-d1]")),
+      d2: Array.from(themeStageEl.querySelectorAll("[data-clock-d2]")),
+      d3: Array.from(themeStageEl.querySelectorAll("[data-clock-d3]")),
+      s0: Array.from(themeStageEl.querySelectorAll("[data-clock-s0]")),
+      s1: Array.from(themeStageEl.querySelectorAll("[data-clock-s1]")),
+    },
+  };
+}
+
+function cleanupCurrentThemeResources() {
+  stopLyricMotion();
+  stopProgressAnimations();
+  if (alertHideTimerId !== null) {
+    window.clearTimeout(alertHideTimerId);
+    alertHideTimerId = null;
+  }
+  isIslandExpanded = false;
+  for (const appId of dockExtinguishTimers.keys()) {
+    clearExtinguishTimers(appId);
+  }
+  dockNodeMap.clear();
+  lastLyricLine = "";
+  lastLyricShowing = false;
+  lastLyricSyncSeq = -1;
+  lastTrackKey = "";
+  lastTrackSyncSeq = -1;
+}
+
+function buildLiveLyricsFromCache() {
+  if (!latestLyrics) return null;
+  const snap = { ...latestLyrics };
+  if (snap.playing && latestLyricsAt > 0) {
+    const delta = Math.max(0, Math.round(performance.now() - latestLyricsAt));
+    if (snap.line) {
+      snap.duration_ms = Math.max(0, (snap.duration_ms || 0) - delta);
+      const total = snap.line_total_ms || (snap.line_elapsed_ms || 0) + (latestLyrics.duration_ms || 0);
+      snap.line_elapsed_ms = Math.min(total, (snap.line_elapsed_ms || 0) + delta);
+    }
+    if (snap.track_duration_ms > 0) {
+      snap.track_pos_ms = Math.min(snap.track_duration_ms, (snap.track_pos_ms || 0) + delta);
+    }
+  }
+  return snap;
+}
+
+function mountThemeImmediately(themeId) {
+  currentTheme = normalizeThemeId(themeId);
+  cleanupCurrentThemeResources();
+
+  themeStageEl.innerHTML = buildThemeMarkup(currentTheme);
+  queryThemeDom();
+
+  if (currentTheme === "island") {
+    syncIslandGeometryImmediately();
+  }
+  if (currentTheme === "lange") {
+    syncLangeClockHands(themeStageEl);
+  }
+
+  // 强制同步当前时钟、未读图标与实时歌词进度
+  applyClockToDom(true);
+  renderDockApps(Array.from(appsMap.values()));
+  updateLyrics(buildLiveLyricsFromCache(), true);
+  isMounted = true;
+}
+
+/** 优雅交叉幕暗换肤：旧皮肤先柔和沉入纯黑释放 DOM/显存，再如显影般切入新皮肤 */
+function switchThemeGracefully(nextThemeId) {
+  const target = normalizeThemeId(nextThemeId);
+  if (isMounted && target === currentTheme) return;
+
+  if (!isMounted) {
+    mountThemeImmediately(target);
+    return;
+  }
+
+  themeSwitchSeq += 1;
+  const mySeq = themeSwitchSeq;
+  themeStageEl.classList.add("is-switching");
+
+  window.setTimeout(() => {
+    if (mySeq !== themeSwitchSeq) return;
+    mountThemeImmediately(target);
+    // 强制重排确保新皮肤从淡隐态平滑浮现
+    void themeStageEl.offsetWidth;
+    themeStageEl.classList.remove("is-switching");
+  }, 370);
+}
+
+// ---------------- 轻量精准数字时钟（每秒按需刷文本，顺带更新离散型进度元素） ----------------
+
+function applyClockToDom(force = false) {
   const now = new Date();
   const hh = String(now.getHours()).padStart(2, "0");
   const mm = String(now.getMinutes()).padStart(2, "0");
   const ss = String(now.getSeconds()).padStart(2, "0");
   const hm = `${hh}:${mm}`;
-  const sec = `:${ss}`;
 
-  if (hm !== lastHmText) {
-    lastHmText = hm;
-    clockHmEl.textContent = hm;
-    alertTimeEl.textContent = hm;
+  if (force || hh !== lastClockHh) {
+    lastClockHh = hh;
+    for (const el of dom.clockHhEls || []) el.textContent = hh;
+    for (const el of dom.clockDigits?.d0 || []) el.textContent = hh[0];
+    for (const el of dom.clockDigits?.d1 || []) el.textContent = hh[1];
   }
-  if (sec !== lastSecText) {
-    lastSecText = sec;
-    clockSecEl.textContent = sec;
+  if (force || mm !== lastClockMm) {
+    lastClockMm = mm;
+    for (const el of dom.clockMmEls || []) el.textContent = mm;
+    for (const el of dom.clockDigits?.d2 || []) el.textContent = mm[0];
+    for (const el of dom.clockDigits?.d3 || []) el.textContent = mm[1];
+  }
+  if (force || dom.alertTime) {
+    if (dom.alertTime && dom.alertTime.textContent !== hm) {
+      dom.alertTime.textContent = hm;
+    }
+  }
+  if (force || ss !== lastClockSs) {
+    lastClockSs = ss;
+    const secStr = `:${ss}`;
+    for (const el of dom.clockSsEls || []) el.textContent = secStr;
+    for (const el of dom.clockDigits?.s0 || []) el.textContent = ss[0];
+    for (const el of dom.clockDigits?.s1 || []) el.textContent = ss[1];
   }
 
+  if (currentTheme === "solari") {
+    updateSolariDigits(
+      themeStageEl,
+      { d0: hh[0], d1: hh[1], d2: mm[0], d3: mm[1], s0: ss[0], s1: ss[1] },
+      force
+    );
+  }
+
+  // 顺带以 0 额外定时器的开销微推离散型进度（VFD 30 格灯珠、黑胶唱臂角度、时间读数）
+  syncDiscreteTrackIndicators();
+}
+
+function tickClock() {
+  applyClockToDom(false);
+  const now = new Date();
   const nextDelay = Math.max(120, 1000 - now.getMilliseconds() + 8);
   window.setTimeout(tickClock, nextDelay);
 }
 
-// ---------------- 灵动岛弹簧动效控制 ----------------
+// ---------------- 通知到达动效（灵动岛弹簧 / 主题专属铭牌滑入） ----------------
 
 function getIslandTargetPx(expanded) {
   const rem = getRemPx();
@@ -123,79 +304,89 @@ function getIslandTargetPx(expanded) {
   };
 }
 
-/** 视口尺寸变更时静默对齐胶囊几何尺寸，避免横竖屏切换错位 */
 function syncIslandGeometryImmediately() {
+  if (!dom.islandPill) return;
   const size = getIslandTargetPx(isIslandExpanded);
-  islandPillEl.style.width = `${size.width}px`;
-  islandPillEl.style.height = `${size.height}px`;
-  islandPillEl.style.borderRadius = `${size.borderRadius}px`;
+  dom.islandPill.style.width = `${size.width}px`;
+  dom.islandPill.style.height = `${size.height}px`;
+  dom.islandPill.style.borderRadius = `${size.borderRadius}px`;
 }
 
-/** 触发展开灵动岛，展示提醒后自动弹簧回缩（无声、无震动） */
-function triggerDynamicIsland(app) {
+function triggerNotificationAlert(app) {
   if (!app) return;
 
-  if (collapseTimerId !== null) {
-    window.clearTimeout(collapseTimerId);
-    collapseTimerId = null;
+  if (alertHideTimerId !== null) {
+    window.clearTimeout(alertHideTimerId);
+    alertHideTimerId = null;
   }
 
-  // 更新提醒内容与克制主题微光色
-  alertIconEl.src = app.icon_url;
-  alertIconEl.alt = app.name;
-  alertTitleEl.textContent = app.name;
-  alertSubtitleEl.textContent = "新提醒 · 等待查看";
-  alertTimeEl.textContent = lastHmText || "00:00";
+  if (dom.alertIcon) {
+    dom.alertIcon.src = app.icon_url;
+    dom.alertIcon.alt = app.name;
+  }
+  if (dom.alertTitle) dom.alertTitle.textContent = app.name;
+  if (dom.alertTime) dom.alertTime.textContent = `${lastClockHh || "00"}:${lastClockMm || "00"}`;
 
-  islandPillEl.style.setProperty("--island-border", hexToRgba(app.color, 0.42));
-  islandPillEl.style.setProperty("--island-glow", hexToRgba(app.color, 0.28));
-  islandPillEl.dataset.expanded = "true";
-  islandAlertEl.setAttribute("aria-hidden", "false");
+  // 经典灵动岛：弹簧延展回缩
+  if (currentTheme === "island" && dom.islandPill) {
+    if (dom.alertSubtitle) dom.alertSubtitle.textContent = "新提醒 · 等待查看";
+    dom.islandPill.style.setProperty("--island-border", hexToRgba(app.color, 0.42));
+    dom.islandPill.style.setProperty("--island-glow", hexToRgba(app.color, 0.28));
+    dom.islandPill.dataset.expanded = "true";
+    dom.islandAlert?.setAttribute("aria-hidden", "false");
 
-  const target = getIslandTargetPx(true);
-  isIslandExpanded = true;
+    const target = getIslandTargetPx(true);
+    isIslandExpanded = true;
 
-  // 胶囊主体弹簧延展
-  animate(
-    islandPillEl,
-    {
-      width: `${target.width}px`,
-      height: `${target.height}px`,
-      borderRadius: `${target.borderRadius}px`,
-    },
-    SPRING_EXPAND
-  );
+    animate(
+      dom.islandPill,
+      {
+        width: `${target.width}px`,
+        height: `${target.height}px`,
+        borderRadius: `${target.borderRadius}px`,
+      },
+      SPRING_EXPAND
+    );
+    animate(dom.islandIdle, { opacity: 0, scale: 0.9 }, { duration: 0.16, ease: "easeOut" });
+    animate(
+      dom.islandAlert,
+      { opacity: [0, 1], scale: [0.94, 1], y: [4, 0] },
+      { duration: 0.3, delay: 0.06, ease: [0.22, 1, 0.36, 1] }
+    );
+    animate(dom.islandGlow, { opacity: [0, 0.95, 0.48] }, { duration: 0.85, ease: "easeOut" });
 
-  // 静默时间淡出，提醒内容浮现
-  animate(islandIdleEl, { opacity: 0, scale: 0.9 }, { duration: 0.16, ease: "easeOut" });
-  animate(
-    islandAlertEl,
-    { opacity: [0, 1], scale: [0.94, 1], y: [4, 0] },
-    { duration: 0.3, delay: 0.06, ease: [0.22, 1, 0.36, 1] }
-  );
+    alertHideTimerId = window.setTimeout(collapseDynamicIsland, ALERT_HOLD_MS);
+    return;
+  }
 
-  // 胶囊边缘克制微光呼吸一次
-  animate(islandGlowEl, { opacity: [0, 0.95, 0.48] }, { duration: 0.85, ease: "easeOut" });
-
-  collapseTimerId = window.setTimeout(collapseDynamicIsland, ISLAND_HOLD_MS);
+  // 其他 8 套高定主题：专属通知铭牌柔和滑入、3.2s 后优雅隐去
+  if (dom.alertBox) {
+    dom.alertBox.setAttribute("aria-hidden", "false");
+    dom.alertBox.classList.add("is-open");
+    alertHideTimerId = window.setTimeout(() => {
+      alertHideTimerId = null;
+      if (dom.alertBox) {
+        dom.alertBox.classList.remove("is-open");
+        dom.alertBox.setAttribute("aria-hidden", "true");
+      }
+    }, ALERT_HOLD_MS);
+  }
 }
 
-/** 平滑回缩灵动岛至常驻时间胶囊 */
 function collapseDynamicIsland() {
-  collapseTimerId = null;
-  if (!isIslandExpanded) return;
+  alertHideTimerId = null;
+  if (!isIslandExpanded || !dom.islandPill) return;
 
   isIslandExpanded = false;
-  islandPillEl.dataset.expanded = "false";
-  islandAlertEl.setAttribute("aria-hidden", "true");
+  dom.islandPill.dataset.expanded = "false";
+  dom.islandAlert?.setAttribute("aria-hidden", "true");
 
   const target = getIslandTargetPx(false);
 
-  animate(islandAlertEl, { opacity: 0, scale: 0.95 }, { duration: 0.15, ease: "easeIn" });
-  animate(islandGlowEl, { opacity: 0 }, { duration: 0.24, ease: "easeOut" });
-
+  animate(dom.islandAlert, { opacity: 0, scale: 0.95 }, { duration: 0.15, ease: "easeIn" });
+  animate(dom.islandGlow, { opacity: 0 }, { duration: 0.24, ease: "easeOut" });
   animate(
-    islandPillEl,
+    dom.islandPill,
     {
       width: `${target.width}px`,
       height: `${target.height}px`,
@@ -203,19 +394,26 @@ function collapseDynamicIsland() {
     },
     SPRING_COLLAPSE
   );
-
   animate(
-    islandIdleEl,
+    dom.islandIdle,
     { opacity: [0, 1], scale: [0.92, 1] },
     { duration: 0.28, delay: 0.08, ease: [0.22, 1, 0.36, 1] }
   );
 }
 
-// ---------------- 底部按需通知图标区 ----------------
+// ---------------- 底部按需通知图标区（全主题共享两段式余晖渐进熄灭） ----------------
 
 function syncDockVisibility() {
-  const hasVisible = dockStripEl.childElementCount > 0;
-  dockStageEl.classList.toggle("is-empty", !hasVisible);
+  const hasVisible = dockNodeMap.size > 0;
+  dom.dockStage?.classList.toggle("is-empty", !hasVisible);
+  dom.screen?.classList.toggle("no-dock", !hasVisible);
+}
+
+function clearExtinguishTimers(appId) {
+  const timers = dockExtinguishTimers.get(appId);
+  if (!timers) return;
+  for (const id of timers) window.clearTimeout(id);
+  dockExtinguishTimers.delete(appId);
 }
 
 function createDockNode(app) {
@@ -245,34 +443,40 @@ function createDockNode(app) {
 }
 
 function renderDockApps(apps) {
+  for (const appId of dockExtinguishTimers.keys()) {
+    clearExtinguishTimers(appId);
+  }
   appsMap.clear();
   dockNodeMap.clear();
-  dockStripEl.innerHTML = "";
+  if (dom.dockStrip) dom.dockStrip.innerHTML = "";
 
   for (const app of apps) {
     appsMap.set(app.id, { ...app });
-    // 常规模式无通知时不展示任何常驻槽位，仅渲染当前处于未读状态的应用
-    if (app.unread) {
+    if (app.unread && dom.dockStrip) {
       const node = createDockNode(app);
-      dockStripEl.appendChild(node);
+      dom.dockStrip.appendChild(node);
       dockNodeMap.set(app.id, node);
     }
   }
-
   syncDockVisibility();
 }
 
 function updateAppBadge(appId, unread, triggerIsland) {
   const app = appsMap.get(appId);
   if (!app) return;
-
   app.unread = Boolean(unread);
 
+  if (!dom.dockStrip) return;
+
   if (app.unread) {
-    let node = dockNodeMap.get(appId);
+    clearExtinguishTimers(appId);
+    let node =
+      dockNodeMap.get(appId) ||
+      dom.dockStrip.querySelector(`.dock-item[data-app-id="${CSS.escape(appId)}"]`);
+
     if (!node) {
       node = createDockNode(app);
-      dockStripEl.appendChild(node);
+      dom.dockStrip.appendChild(node);
       dockNodeMap.set(appId, node);
       syncDockVisibility();
       animate(
@@ -281,161 +485,377 @@ function updateAppBadge(appId, unread, triggerIsland) {
         SPRING_BADGE
       );
     } else {
-      animate(node, { scale: [0.95, 1.05, 1] }, SPRING_BADGE);
+      dockNodeMap.set(appId, node);
+      node.classList.remove("is-extinguishing", "is-collapsing");
+      syncDockVisibility();
+      animate(node, { opacity: 1, scale: [0.94, 1.05, 1], y: 0 }, SPRING_BADGE);
     }
 
     if (triggerIsland) {
-      triggerDynamicIsland(app);
+      triggerNotificationAlert(app);
     }
     return;
   }
 
-  // 切回软件窗口熄灭时，平滑淡出并从底部区域移除
+  // 两段式余晖渐进熄灭 + 平滑空间收合
   const existing = dockNodeMap.get(appId);
   if (!existing) return;
   dockNodeMap.delete(appId);
+  clearExtinguishTimers(appId);
 
-  const exitAnim = animate(
+  const isLastBadge = dockNodeMap.size === 0;
+  existing.classList.add("is-extinguishing");
+
+  animate(
     existing,
-    { opacity: 0, scale: 0.85, y: 6 },
-    { duration: 0.22, ease: "easeIn" }
+    { opacity: 0, scale: 0.9, y: 6 },
+    { delay: 0.14, duration: 0.72, ease: [0.22, 1, 0.36, 1] }
   );
-  exitAnim.finished.then(() => {
-    existing.remove();
-    syncDockVisibility();
-  });
+
+  const timers = [];
+  if (isLastBadge) {
+    timers.push(window.setTimeout(syncDockVisibility, 640));
+    timers.push(
+      window.setTimeout(() => {
+        dockExtinguishTimers.delete(appId);
+        if (!dockNodeMap.has(appId)) existing.remove();
+      }, 1220)
+    );
+  } else {
+    timers.push(
+      window.setTimeout(() => existing.classList.add("is-collapsing"), 660)
+    );
+    timers.push(
+      window.setTimeout(() => {
+        dockExtinguishTimers.delete(appId);
+        if (!dockNodeMap.has(appId)) existing.remove();
+      }, 1100)
+    );
+  }
+  dockExtinguishTimers.set(appId, timers);
 }
 
-// ---------------- QQ 音乐单行当前歌词 ----------------
+// ---------------- 统一曲目总进度驱动（纯 GPU 线性推进 + 离散元素零轮询微推） ----------------
+
+function stopProgressAnimations() {
+  if (progressFillAnim) {
+    progressFillAnim.cancel();
+    progressFillAnim = null;
+  }
+  if (progressCarrierAnim) {
+    progressCarrierAnim.cancel();
+    progressCarrierAnim = null;
+  }
+}
+
+function syncDiscreteTrackIndicators() {
+  const valid = trackPlaying && trackDurationMs > 1000;
+  const posMs = currentTrackPosMs();
+  const ratio = valid ? Math.max(0, Math.min(1, posMs / trackDurationMs)) : 0;
+
+  // 1. 辉光管 VFD 30 格模拟电平灯
+  if (dom.vfdSegs && dom.vfdSegs.length) {
+    const lit = valid ? Math.round(ratio * dom.vfdSegs.length) : 0;
+    for (let i = 0; i < dom.vfdSegs.length; i += 1) {
+      dom.vfdSegs[i].classList.toggle("is-lit", i < lit);
+    }
+  }
+
+  // 2. 歌剧院黑胶镀金 S 形唱臂（听歌落针 20°->39°，暂停抬起归位 2°）
+  if (dom.tonearm) {
+    const deg = trackPlaying ? (20 + ratio * 19).toFixed(1) : "2";
+    dom.tonearm.style.transform = `rotate(${deg}deg)`;
+  }
+
+  // 3. 辉光管 VFD、徕卡光学与麦景图功放时间戳
+  if (dom.trackTimeEls && dom.trackTimeEls.length) {
+    let text;
+    if (currentTheme === "leica") {
+      text = valid ? `T ${formatMs(posMs)} / ${formatMs(trackDurationMs)}` : "T --:--";
+    } else if (currentTheme === "mcintosh") {
+      text = valid
+        ? `OUTPUT · ${formatMs(posMs)} / ${formatMs(trackDurationMs)}`
+        : trackPlaying
+          ? "OUTPUT · ACTIVE"
+          : "OUTPUT · STANDBY";
+    } else if (currentTheme === "solari") {
+      text = valid
+        ? `${formatMs(posMs)} / ${formatMs(trackDurationMs)}`
+        : trackPlaying
+          ? "ON AIR"
+          : "ON TIME";
+    } else {
+      text = valid ? `${formatMs(posMs)} / ${formatMs(trackDurationMs)}` : "--:--";
+    }
+    for (const el of dom.trackTimeEls) {
+      if (el.textContent !== text) el.textContent = text;
+    }
+  }
+}
+
+function syncTrackProgress(playing, trackPosMs, durationMs, trackKey, syncSeq, forceResync) {
+  trackPlaying = Boolean(playing);
+  trackDurationMs =
+    typeof durationMs === "number" && Number.isFinite(durationMs) && durationMs > 1000
+      ? durationMs
+      : 0;
+  trackBasePosMs =
+    typeof trackPosMs === "number" && Number.isFinite(trackPosMs) && trackPosMs > 0
+      ? Math.min(trackDurationMs || trackPosMs, trackPosMs)
+      : 0;
+  trackSyncedAt = performance.now();
+
+  syncDiscreteTrackIndicators();
+
+  const validDuration = trackPlaying && trackDurationMs > 1000;
+  if (!validDuration) {
+    stopProgressAnimations();
+    lastTrackKey = "";
+    lastTrackSyncSeq = syncSeq;
+    dom.trackProgress?.classList.remove("is-active");
+    if (dom.progressFill) dom.progressFill.style.transform = "scaleX(0)";
+    if (dom.progressCarrier) dom.progressCarrier.style.transform = "translateX(0%)";
+    return;
+  }
+
+  dom.trackProgress?.classList.add("is-active");
+
+  const sameTrack = trackKey === lastTrackKey;
+  const sameSeq = syncSeq === lastTrackSyncSeq;
+  if (sameTrack && sameSeq && !forceResync && progressFillAnim) {
+    return;
+  }
+
+  lastTrackKey = trackKey;
+  lastTrackSyncSeq = syncSeq;
+  stopProgressAnimations();
+
+  const startRatio = Math.max(0, Math.min(1, trackBasePosMs / trackDurationMs));
+  const remainMs = Math.max(0, trackDurationMs - trackBasePosMs);
+
+  if (remainMs <= 80 || startRatio >= 0.998) {
+    if (dom.progressFill) dom.progressFill.style.transform = "scaleX(1)";
+    if (dom.progressCarrier) dom.progressCarrier.style.transform = "translateX(100%)";
+    return;
+  }
+
+  if (dom.progressFill) {
+    const startScale = `scaleX(${startRatio.toFixed(4)})`;
+    dom.progressFill.style.transform = startScale;
+    progressFillAnim = dom.progressFill.animate(
+      [{ transform: startScale }, { transform: "scaleX(1)" }],
+      { duration: remainMs, easing: "linear", fill: "forwards" }
+    );
+  }
+
+  if (dom.progressCarrier) {
+    const startShift = `translateX(${(startRatio * 100).toFixed(3)}%)`;
+    dom.progressCarrier.style.transform = startShift;
+    progressCarrierAnim = dom.progressCarrier.animate(
+      [{ transform: startShift }, { transform: "translateX(100%)" }],
+      { duration: remainMs, easing: "linear", fill: "forwards" }
+    );
+  }
+}
+
+// ---------------- 统一单行歌词引擎（纯 CSS 柔光羽化 + 超长句平滑滚动） ----------------
 
 function stopLyricMotion() {
   if (lyricScrollAnim) {
     lyricScrollAnim.stop();
     lyricScrollAnim = null;
   }
-  if (lyricSweepAnim) {
-    lyricSweepAnim.stop();
-    lyricSweepAnim = null;
+  if (dom.lyricFill) {
+    dom.lyricFill.style.animation = "none";
   }
 }
 
-/** 驱动单行歌词双色向右扫描进度，并在超长句时同步平滑滚动露出后半句 */
-function startLyricPlaybackMotion(durationMs) {
-  stopLyricMotion();
-  lyricWrapEl.classList.remove("is-marquee");
-  lyricLineEl.style.transform = "";
-  lyricFillEl.style.clipPath = "inset(0 100% 0 0)";
+function setLyricMaskPos(pctStr) {
+  if (!dom.lyricFill) return;
+  dom.lyricFill.style.webkitMaskPosition = `${pctStr} 0%`;
+  dom.lyricFill.style.maskPosition = `${pctStr} 0%`;
+}
 
-  if (!lastLyricPlaying || !lastLyricLine) return;
+function startLyricPlaybackMotion(durationMs, lineTotalMs = 0, lineElapsedMs = 0) {
+  stopLyricMotion();
+  if (!dom.lyricWrap || !dom.lyricLine || !dom.lyricFill) return;
+
+  dom.lyricWrap.classList.remove("is-marquee");
+  dom.lyricLine.style.transform = "";
+  setLyricMaskPos("100%");
+
+  if (!lastLyricShowing || !lastLyricLine) return;
 
   const fallbackMs = Math.max(3200, lastLyricLine.length * 220);
-  const totalSec = Math.max(1.2, (durationMs > 400 ? durationMs : fallbackMs) / 1000);
+  const safeElapsedMs = Number.isFinite(lineElapsedMs) && lineElapsedMs > 0 ? lineElapsedMs : 0;
+  const safeDurationMs = Number.isFinite(durationMs) && durationMs > 0 ? durationMs : 0;
+  const safeTotalMs =
+    Number.isFinite(lineTotalMs) && lineTotalMs > 400
+      ? lineTotalMs
+      : safeDurationMs > 400
+        ? safeDurationMs + safeElapsedMs
+        : fallbackMs;
 
-  // 1. 双色进度推进：已唱部分由左向右平滑扫亮为暖香槟月白
-  lyricSweepAnim = animate(
-    lyricFillEl,
-    { clipPath: ["inset(0 100% 0 0)", "inset(0 0% 0 0)"] },
-    {
-      duration: totalSec,
-      ease: "linear",
-    }
-  );
+  const clampedElapsedMs = Math.min(safeTotalMs, safeElapsedMs);
+  const remainMs = safeDurationMs > 0 ? safeDurationMs : Math.max(0, safeTotalMs - clampedElapsedMs);
+  const effectiveTotalMs = Math.max(200, clampedElapsedMs + remainMs);
+  const startRatio = Math.max(0, Math.min(1, clampedElapsedMs / effectiveTotalMs));
 
-  // 2. 若本句超出可视宽度，在扫描推进过程中同步平滑滚出后半句，让焦点保持在视野舒适区
-  const padPx = Math.round(getRemPx() * 7);
-  const visibleWidth = lyricWrapEl.clientWidth - padPx;
-  const contentWidth = lyricLineEl.scrollWidth;
-  if (visibleWidth <= 0 || contentWidth <= visibleWidth) {
-    return;
+  // 1. 柔光羽化遮罩扫亮（全版本 Android WebView Chromium 114 原生兼容）
+  if (remainMs <= 80 || startRatio >= 0.995) {
+    setLyricMaskPos("0%");
+  } else {
+    void dom.lyricFill.offsetWidth;
+    const totalAnimSec = (effectiveTotalMs / 1000).toFixed(3);
+    const delayStr = clampedElapsedMs > 0 ? `-${(clampedElapsedMs / 1000).toFixed(3)}s` : "0s";
+    dom.lyricFill.style.animation = `lyricMaskSweep ${totalAnimSec}s linear ${delayStr} 1 forwards`;
   }
 
-  const overflowPx = Math.ceil(contentWidth - visibleWidth);
-  lyricWrapEl.classList.add("is-marquee");
+  // 2. 若本句超出可视宽度，按句内已播比例平滑水平滚出后半句
+  const padFactor = dom.lyricWrap.classList.contains("is-left-stage") ? 2 : 7;
+  const padPx = Math.round(getRemPx() * padFactor);
+  const visibleWidth = dom.lyricWrap.clientWidth - padPx;
+  const contentWidth = dom.lyricLine.scrollWidth;
+  if (visibleWidth <= 0 || contentWidth <= visibleWidth) return;
 
+  const overflowPx = Math.ceil(contentWidth - visibleWidth);
+  dom.lyricWrap.classList.add("is-marquee");
+
+  const totalSec = Math.max(1.2, safeTotalMs / 1000);
+  const elapsedSec = clampedElapsedMs / 1000;
   const leadDelaySec = Math.min(0.9, totalSec * 0.18);
   const tailHoldSec = Math.min(0.6, totalSec * 0.14);
-  const scrollSec = Math.max(1.0, totalSec - leadDelaySec - tailHoldSec);
+  const scrollSec = Math.max(0.8, totalSec - leadDelaySec - tailHoldSec);
+  const scrollEndSec = leadDelaySec + scrollSec;
 
-  lyricScrollAnim = animate(
-    lyricLineEl,
-    { x: [0, -overflowPx] },
-    {
-      delay: leadDelaySec,
-      duration: scrollSec,
-      ease: "linear",
-    }
-  );
+  if (elapsedSec >= scrollEndSec) {
+    dom.lyricLine.style.transform = `translateX(${-overflowPx}px)`;
+  } else if (elapsedSec <= leadDelaySec) {
+    lyricScrollAnim = animate(
+      dom.lyricLine,
+      { x: [0, -overflowPx] },
+      { delay: Math.max(0, leadDelaySec - elapsedSec), duration: scrollSec, ease: "linear" }
+    );
+  } else {
+    const scrollProgress = Math.max(0, Math.min(1, (elapsedSec - leadDelaySec) / scrollSec));
+    const startX = -Math.round(overflowPx * scrollProgress);
+    const remainScrollSec = Math.max(0.15, scrollEndSec - elapsedSec);
+    lyricScrollAnim = animate(
+      dom.lyricLine,
+      { x: [startX, -overflowPx] },
+      { duration: remainScrollSec, ease: "linear" }
+    );
+  }
 }
 
-function updateLyrics(lyrics) {
+function updateLyrics(lyrics, forceResync = false) {
+  latestLyrics = lyrics ? { ...lyrics } : null;
+  latestLyricsAt = performance.now();
+
   const playing = Boolean(lyrics && lyrics.playing);
   const line = lyrics && typeof lyrics.line === "string" ? lyrics.line.trim() : "";
+  const title = lyrics && typeof lyrics.title === "string" ? lyrics.title : "";
+  const artist = lyrics && typeof lyrics.artist === "string" ? lyrics.artist : "";
   const durationMs =
     lyrics && typeof lyrics.duration_ms === "number" && Number.isFinite(lyrics.duration_ms)
       ? lyrics.duration_ms
       : 0;
+  const lineTotalMs =
+    lyrics && typeof lyrics.line_total_ms === "number" && Number.isFinite(lyrics.line_total_ms)
+      ? lyrics.line_total_ms
+      : 0;
+  const lineElapsedMs =
+    lyrics && typeof lyrics.line_elapsed_ms === "number" && Number.isFinite(lyrics.line_elapsed_ms)
+      ? lyrics.line_elapsed_ms
+      : 0;
+  const trackPosMs =
+    lyrics && typeof lyrics.track_pos_ms === "number" && Number.isFinite(lyrics.track_pos_ms)
+      ? lyrics.track_pos_ms
+      : 0;
+  const trackDurMs =
+    lyrics && typeof lyrics.track_duration_ms === "number" && Number.isFinite(lyrics.track_duration_ms)
+      ? lyrics.track_duration_ms
+      : 0;
+  const syncSeq =
+    lyrics && typeof lyrics.sync_seq === "number" && Number.isFinite(lyrics.sync_seq)
+      ? lyrics.sync_seq
+      : 0;
 
-  const shouldShow = playing && line.length > 0;
-  islandPillEl.dataset.music = shouldShow ? "true" : "false";
+  const musicFlag = playing ? "true" : "false";
+  if (dom.screen) dom.screen.dataset.music = musicFlag;
+  if (dom.islandPill) dom.islandPill.dataset.music = musicFlag;
 
-  if (!shouldShow) {
-    const wasPlaying = lastLyricPlaying;
-    lastLyricPlaying = false;
+  syncTrackProgress(playing, trackPosMs, trackDurMs, `${title}|${artist}`, syncSeq, forceResync);
+
+  const shouldShowLine = playing && line.length > 0;
+  if (!shouldShowLine) {
+    lastLyricShowing = false;
     lastLyricLine = "";
     lastLyricDurationMs = 0;
+    lastLyricTotalMs = 0;
+    lastLyricElapsedMs = 0;
+    lastLyricSyncedAt = 0;
+    lastLyricSyncSeq = syncSeq;
     stopLyricMotion();
-    lyricTransitionSeq += 1;
-    const hideSeq = lyricTransitionSeq;
 
-    if (wasPlaying) {
-      // 暂停或关闭音乐时先柔和淡出上收，再隐藏占位并让灵动岛回归居中
-      const exitAnim = animate(
-        lyricStageEl,
-        { opacity: 0, y: -8 },
-        { duration: 0.24, ease: "easeIn" }
-      );
-      exitAnim.finished.then(() => {
-        if (hideSeq !== lyricTransitionSeq) return;
-        lyricStageEl.classList.add("is-hidden");
-        screenEl.classList.add("no-lyrics");
-      });
-    } else {
-      lyricStageEl.classList.add("is-hidden");
-      screenEl.classList.add("no-lyrics");
+    if (dom.lyricBase) dom.lyricBase.textContent = "";
+    if (dom.lyricFill) dom.lyricFill.textContent = "";
+    if (currentTheme === "island") {
+      dom.lyricStage?.classList.add("is-collapsed");
+      dom.screen?.classList.add("no-lyrics");
     }
     return;
   }
 
-  lyricTransitionSeq += 1;
-
-  if (!lastLyricPlaying) {
-    lyricStageEl.classList.remove("is-hidden");
-    screenEl.classList.remove("no-lyrics");
-    animate(
-      lyricStageEl,
-      { opacity: [0, 1], y: [8, 0] },
-      { duration: 0.35, ease: [0.22, 1, 0.36, 1] }
-    );
+  if (currentTheme === "island") {
+    dom.lyricStage?.classList.remove("is-collapsed");
+    dom.screen?.classList.remove("no-lyrics");
   }
-  lastLyricPlaying = true;
 
-  if (line !== lastLyricLine) {
+  lastLyricShowing = true;
+  const lineChanged = line !== lastLyricLine;
+  const seqChanged = syncSeq !== lastLyricSyncSeq;
+
+  if (lineChanged || seqChanged || forceResync) {
     lastLyricLine = line;
     lastLyricDurationMs = durationMs;
+    lastLyricTotalMs = lineTotalMs;
+    lastLyricElapsedMs = lineElapsedMs;
+    lastLyricSyncedAt = performance.now();
+    lastLyricSyncSeq = syncSeq;
+
     stopLyricMotion();
-    lyricBaseEl.textContent = line;
-    lyricFillEl.textContent = line;
-    startLyricPlaybackMotion(durationMs);
-    // 切句淡入上浮作用在外层容器，与内层水平滚动及 clip-path 彻底隔离
-    animate(
-      lyricWrapEl,
-      { opacity: [0, 1], y: [14, 0] },
-      { duration: 0.36, ease: [0.22, 1, 0.36, 1] }
-    );
+    if (dom.lyricBase) dom.lyricBase.textContent = line;
+    if (dom.lyricFill) dom.lyricFill.textContent = line;
+    startLyricPlaybackMotion(durationMs, lineTotalMs, lineElapsedMs);
+
+    if (lineChanged && dom.lyricWrap) {
+      animate(
+        dom.lyricWrap,
+        { opacity: [0, 1], y: [12, 0] },
+        { duration: 0.42, ease: [0.22, 1, 0.36, 1] }
+      );
+    }
   }
 }
 
 // ---------------- WebSocket 事件驱动通道 ----------------
+
+function clearWsHeartbeat() {
+  if (wsHeartbeatTimerId !== null) {
+    window.clearTimeout(wsHeartbeatTimerId);
+    wsHeartbeatTimerId = null;
+  }
+}
+
+function resetWsHeartbeat(socket) {
+  clearWsHeartbeat();
+  wsHeartbeatTimerId = window.setTimeout(() => {
+    if (wsSocket === socket && socket.readyState === WebSocket.OPEN) {
+      socket.close();
+    }
+  }, WS_HEARTBEAT_TIMEOUT_MS);
+}
 
 function handleServerMessage(raw) {
   let msg;
@@ -446,17 +866,36 @@ function handleServerMessage(raw) {
   }
 
   switch (msg.type) {
+    case "ping":
+      break;
     case "init_state":
       if (Array.isArray(msg.apps)) {
-        renderDockApps(msg.apps);
+        appsMap.clear();
+        for (const app of msg.apps) appsMap.set(app.id, { ...app });
       }
-      updateLyrics(msg.lyrics || null);
+      latestLyrics = msg.lyrics ? { ...msg.lyrics } : null;
+      latestLyricsAt = performance.now();
+      if (msg.theme && normalizeThemeId(msg.theme) !== currentTheme) {
+        switchThemeGracefully(msg.theme);
+      } else {
+        if (!isMounted) {
+          mountThemeImmediately(msg.theme || currentTheme);
+        } else {
+          renderDockApps(Array.from(appsMap.values()));
+          updateLyrics(msg.lyrics || null, true);
+        }
+      }
+      break;
+    case "theme_update":
+      if (msg.theme) {
+        switchThemeGracefully(msg.theme);
+      }
       break;
     case "app_badge":
       updateAppBadge(msg.app_id, msg.unread, Boolean(msg.trigger_island));
       break;
     case "lyric_update":
-      updateLyrics(msg);
+      updateLyrics(msg, false);
       break;
     default:
       break;
@@ -464,6 +903,17 @@ function handleServerMessage(raw) {
 }
 
 function connectWebSocket() {
+  if (wsReconnectTimerId !== null) {
+    window.clearTimeout(wsReconnectTimerId);
+    wsReconnectTimerId = null;
+  }
+  if (
+    wsSocket &&
+    (wsSocket.readyState === WebSocket.OPEN || wsSocket.readyState === WebSocket.CONNECTING)
+  ) {
+    return;
+  }
+
   const protocol = location.protocol === "https:" ? "wss:" : "ws:";
   const host = location.host || "127.0.0.1:8765";
   const wsUrl = `${protocol}//${host}/ws`;
@@ -475,41 +925,83 @@ function connectWebSocket() {
     scheduleReconnect();
     return;
   }
+  wsSocket = socket;
 
   socket.addEventListener("open", () => {
+    if (wsSocket !== socket) return;
     wsReconnectDelay = 1500;
+    resetWsHeartbeat(socket);
   });
 
   socket.addEventListener("message", (event) => {
+    if (wsSocket !== socket) return;
+    resetWsHeartbeat(socket);
     handleServerMessage(event.data);
   });
 
   socket.addEventListener("close", () => {
+    if (wsSocket !== socket) return;
+    clearWsHeartbeat();
+    wsSocket = null;
     scheduleReconnect();
   });
 
   socket.addEventListener("error", () => {
+    if (wsSocket !== socket) return;
     socket.close();
   });
 }
 
 function scheduleReconnect() {
-  window.setTimeout(connectWebSocket, wsReconnectDelay);
+  if (wsReconnectTimerId !== null) return;
+  const delay = wsReconnectDelay;
   wsReconnectDelay = Math.min(5000, Math.round(wsReconnectDelay * 1.5));
+  wsReconnectTimerId = window.setTimeout(() => {
+    wsReconnectTimerId = null;
+    connectWebSocket();
+  }, delay);
 }
 
 // ---------------- 初始化入口 ----------------
 
 function bootstrap() {
-  screenEl.classList.add("no-lyrics");
-  renderDockApps(FALLBACK_APPS);
-  syncIslandGeometryImmediately();
+  for (const app of FALLBACK_APPS) {
+    appsMap.set(app.id, { ...app });
+  }
+  mountThemeImmediately("island");
   tickClock();
 
   window.addEventListener("resize", () => {
     syncIslandGeometryImmediately();
-    startLyricPlaybackMotion(lastLyricDurationMs);
+    if (lastLyricShowing && lastLyricLine) {
+      const deltaMs =
+        lastLyricSyncedAt > 0 ? Math.max(0, Math.round(performance.now() - lastLyricSyncedAt)) : 0;
+      startLyricPlaybackMotion(
+        Math.max(0, lastLyricDurationMs - deltaMs),
+        lastLyricTotalMs,
+        lastLyricElapsedMs + deltaMs
+      );
+    }
   });
+
+  // 手机解锁亮屏或 WebView 回到前台时，立刻校对机械指针并请求实时快照
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") return;
+    if (currentTheme === "lange") {
+      syncLangeClockHands(themeStageEl);
+    }
+    if (wsSocket && wsSocket.readyState === WebSocket.OPEN) {
+      try {
+        wsSocket.send("sync");
+      } catch {
+        wsSocket.close();
+      }
+    } else {
+      wsReconnectDelay = 1500;
+      connectWebSocket();
+    }
+  });
+
   connectWebSocket();
 }
 

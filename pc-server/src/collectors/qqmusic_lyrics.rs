@@ -262,6 +262,18 @@ mod smtc_impl {
         position_ms: u64,
         duration_ms: u64,
         synced_at: Option<Instant>,
+        /// 当前 SMTC 会话是否上报了有效时间线（旧版 QQ 音乐恒为 0）
+        has_timeline: bool,
+        /// 上次读到的 SMTC LastUpdatedTime（100ns FILETIME），用于防止暂停恢复时误加暂停空闲时长
+        last_tl_updated_ut: i64,
+        /// 上次读到的 SMTC 原始 Position（毫秒）
+        last_tl_raw_pos_ms: u64,
+    }
+
+    #[derive(Default)]
+    struct TimelineRefreshResult {
+        seek_detected: bool,
+        playback_toggled: bool,
     }
 
     impl PlaybackSnapshot {
@@ -326,13 +338,15 @@ mod smtc_impl {
         let mut active_lines: Vec<LyricLine> = Vec::new();
         let mut track_key = String::new();
         let mut track_seq: u64 = 0;
+        let mut sync_seq: u64 = 0;
 
         // 初始扫描一次是否已在运行 QQ 音乐
         let _ = tx.send(SmtcSignal::SessionsChanged);
 
         loop {
             // 先依据当前播放进度同步一次单行歌词，并计算到下一句的精确睡眠时间
-            let next_sleep_dur = sync_and_compute_next_wait(&state, &snapshot, &active_lines).await;
+            let next_sleep_dur =
+                sync_and_compute_next_wait(&state, &snapshot, &active_lines, sync_seq).await;
 
             // 暂停或无同步歌词时直接挂起等待事件（零定时器、0% CPU）
             let signal = match next_sleep_dur {
@@ -362,13 +376,29 @@ mod smtc_impl {
                         (Some(cur), Some(found))
                             if same_session(&cur.session, &found) =>
                         {
-                            // 仍为同一个 QQ 音乐会话，仅做一次属性校准
-                            refresh_playback_and_timeline(&cur.session, &mut snapshot);
+                            // 仍为同一个 COM 会话对象：做无损校准（无有效时间线时绝不清零本地进度）
+                            if refresh_all_session_info(
+                                &cur.session,
+                                &mut snapshot,
+                                &mut track_key,
+                                &mut track_seq,
+                                &mut active_lines,
+                                &cache_dir,
+                                &tx,
+                                false,
+                            )
+                            .await
+                            {
+                                sync_seq = sync_seq.wrapping_add(1);
+                            }
                         }
                         (_, Some(found)) => {
+                            // 首次附着或 QQ 音乐重建了新 SMTC 会话：解绑旧句柄并重新挂载全部事件
                             if let Some(old) = attached.take() {
                                 old.detach();
                             }
+                            snapshot.last_tl_updated_ut = 0;
+                            snapshot.last_tl_raw_pos_ms = 0;
                             if let Ok(new_attached) = attach_session(found, tx.clone()) {
                                 refresh_all_session_info(
                                     &new_attached.session,
@@ -378,8 +408,10 @@ mod smtc_impl {
                                     &mut active_lines,
                                     &cache_dir,
                                     &tx,
+                                    false,
                                 )
                                 .await;
+                                sync_seq = sync_seq.wrapping_add(1);
                                 attached = Some(new_attached);
                             }
                         }
@@ -392,14 +424,20 @@ mod smtc_impl {
                             active_lines.clear();
                             track_key.clear();
                             track_seq = track_seq.wrapping_add(1);
-                            state.update_lyrics(LyricState::default()).await;
+                            sync_seq = sync_seq.wrapping_add(1);
+                            state
+                                .update_lyrics(LyricState {
+                                    sync_seq,
+                                    ..LyricState::default()
+                                })
+                                .await;
                         }
                         (None, None) => {}
                     }
                 }
                 SmtcSignal::MediaChanged => {
                     if let Some(ref cur) = attached {
-                        refresh_all_session_info(
+                        if refresh_all_session_info(
                             &cur.session,
                             &mut snapshot,
                             &mut track_key,
@@ -407,16 +445,23 @@ mod smtc_impl {
                             &mut active_lines,
                             &cache_dir,
                             &tx,
+                            true,
                         )
-                        .await;
+                        .await
+                        {
+                            sync_seq = sync_seq.wrapping_add(1);
+                        }
                     }
                 }
                 SmtcSignal::PlaybackChanged | SmtcSignal::TimelineChanged => {
                     if let Some(ref cur) = attached {
-                        refresh_playback_and_timeline(&cur.session, &mut snapshot);
+                        let refresh = refresh_playback_and_timeline(&cur.session, &mut snapshot);
+                        if refresh.seek_detected || refresh.playback_toggled {
+                            sync_seq = sync_seq.wrapping_add(1);
+                        }
                         // 某些 QQ 音乐版本切歌时先发 Timeline/Playback 再发 Media，顺手补读空歌名
                         if snapshot.title.is_empty() && snapshot.playing {
-                            refresh_all_session_info(
+                            if refresh_all_session_info(
                                 &cur.session,
                                 &mut snapshot,
                                 &mut track_key,
@@ -424,14 +469,19 @@ mod smtc_impl {
                                 &mut active_lines,
                                 &cache_dir,
                                 &tx,
+                                false,
                             )
-                            .await;
+                            .await
+                            {
+                                sync_seq = sync_seq.wrapping_add(1);
+                            }
                         }
                     }
                 }
                 SmtcSignal::LyricsReady { seq, lines } => {
                     if seq == track_seq {
                         active_lines = lines;
+                        sync_seq = sync_seq.wrapping_add(1);
                     }
                 }
             }
@@ -443,60 +493,98 @@ mod smtc_impl {
         Ok(())
     }
 
-    /// 推送当前句歌词并计算距离下一句切换的精确等待时间
+    /// 推送当前句歌词（含句内精确已播进度）并计算距离下一句切换的精确等待时间
     async fn sync_and_compute_next_wait(
         state: &Arc<AppState>,
         snapshot: &PlaybackSnapshot,
         lines: &[LyricLine],
+        sync_seq: u64,
     ) -> Option<Duration> {
         if !snapshot.playing {
-            state.update_lyrics(LyricState::default()).await;
-            return None;
-        }
-
-        if lines.is_empty() {
             state
                 .update_lyrics(LyricState {
-                    playing: false,
-                    line: String::new(),
-                    title: snapshot.title.clone(),
-                    artist: snapshot.artist.clone(),
-                    duration_ms: 0,
+                    sync_seq,
+                    ..LyricState::default()
                 })
                 .await;
             return None;
         }
 
         let pos_ms = snapshot.current_position_ms();
-        let active_idx = find_active_lyric_index(lines, pos_ms);
 
-        let current_line = active_idx
-            .map(|i| lines[i].text.clone())
-            .unwrap_or_default();
+        if lines.is_empty() {
+            // 正在播放但纯音乐或歌词仍在匹配中：保持 playing=true 维持流光与进度丝不闪断
+            state
+                .update_lyrics(LyricState {
+                    playing: true,
+                    line: String::new(),
+                    title: snapshot.title.clone(),
+                    artist: snapshot.artist.clone(),
+                    duration_ms: 0,
+                    line_total_ms: 0,
+                    line_elapsed_ms: 0,
+                    track_pos_ms: pos_ms,
+                    track_duration_ms: snapshot.duration_ms,
+                    sync_seq,
+                })
+                .await;
+            return None;
+        }
+
+        let active_idx = find_active_lyric_index(lines, pos_ms);
 
         let next_idx = match active_idx {
             Some(i) => i + 1,
             None => 0,
         };
-
         let next_line = lines.get(next_idx);
-        let line_duration_ms = if let Some(next) = next_line {
-            next.time_ms.saturating_sub(pos_ms)
-        } else if snapshot.duration_ms > pos_ms {
-            snapshot.duration_ms.saturating_sub(pos_ms).clamp(3000, 10000)
-        } else {
-            5000
-        };
 
-        state
-            .update_lyrics(LyricState {
-                playing: !current_line.is_empty(),
-                line: current_line,
-                title: snapshot.title.clone(),
-                artist: snapshot.artist.clone(),
-                duration_ms: line_duration_ms,
-            })
-            .await;
+        if let Some(idx) = active_idx {
+            let line_start_ms = lines[idx].time_ms;
+            let line_end_ms = if let Some(next) = next_line {
+                next.time_ms
+            } else if snapshot.duration_ms > line_start_ms {
+                line_start_ms
+                    .saturating_add(snapshot.duration_ms.saturating_sub(line_start_ms).clamp(3000, 10000))
+            } else {
+                line_start_ms.saturating_add(5000)
+            };
+
+            let line_total_ms = line_end_ms.saturating_sub(line_start_ms).max(800);
+            let line_elapsed_ms = pos_ms.saturating_sub(line_start_ms).min(line_total_ms);
+            let remaining_ms = line_end_ms.saturating_sub(pos_ms);
+
+            state
+                .update_lyrics(LyricState {
+                    playing: true,
+                    line: lines[idx].text.clone(),
+                    title: snapshot.title.clone(),
+                    artist: snapshot.artist.clone(),
+                    duration_ms: remaining_ms,
+                    line_total_ms,
+                    line_elapsed_ms,
+                    track_pos_ms: pos_ms,
+                    track_duration_ms: snapshot.duration_ms,
+                    sync_seq,
+                })
+                .await;
+        } else {
+            // 前奏尚未进入第一句歌词：保持 playing=true 维持流光与进度丝，不显示旧句歌词
+            state
+                .update_lyrics(LyricState {
+                    playing: true,
+                    line: String::new(),
+                    title: snapshot.title.clone(),
+                    artist: snapshot.artist.clone(),
+                    duration_ms: 0,
+                    line_total_ms: 0,
+                    line_elapsed_ms: 0,
+                    track_pos_ms: pos_ms,
+                    track_duration_ms: snapshot.duration_ms,
+                    sync_seq,
+                })
+                .await;
+        }
 
         let next_line = next_line?;
         let delta_ms = next_line.time_ms.saturating_sub(pos_ms).max(40);
@@ -540,13 +628,12 @@ mod smtc_impl {
         fallback
     }
 
+    /// 通过 COM 对象身份判断是否为同一个 SMTC 会话实例（防止同名进程重建会话后漏挂回调）
     fn same_session(
         a: &GlobalSystemMediaTransportControlsSession,
         b: &GlobalSystemMediaTransportControlsSession,
     ) -> bool {
-        let a_id = a.SourceAppUserModelId().map(|s| s.to_string()).unwrap_or_default();
-        let b_id = b.SourceAppUserModelId().map(|s| s.to_string()).unwrap_or_default();
-        !a_id.is_empty() && a_id == b_id
+        a == b
     }
 
     fn attach_session(
@@ -585,6 +672,7 @@ mod smtc_impl {
         })
     }
 
+    /// 刷新曲目元数据与播放时间线；返回是否需要递增 sync_seq 主动校准副屏
     async fn refresh_all_session_info(
         session: &GlobalSystemMediaTransportControlsSession,
         snapshot: &mut PlaybackSnapshot,
@@ -593,8 +681,12 @@ mod smtc_impl {
         active_lines: &mut Vec<LyricLine>,
         cache_dir: &Path,
         tx: &mpsc::UnboundedSender<SmtcSignal>,
-    ) {
-        refresh_playback_and_timeline(session, snapshot);
+        from_media_event: bool,
+    ) -> bool {
+        let prev_tl_ut = snapshot.last_tl_updated_ut;
+        let prev_tl_raw_pos = snapshot.last_tl_raw_pos_ms;
+        let refresh = refresh_playback_and_timeline(session, snapshot);
+        let mut need_resync = refresh.seek_detected || refresh.playback_toggled;
 
         if let Ok(op) = session.TryGetMediaPropertiesAsync() {
             if let Ok(Ok(props)) = tokio::task::spawn_blocking(move || op.get()).await {
@@ -606,8 +698,40 @@ mod smtc_impl {
         }
 
         let new_key = format!("{}|{}", snapshot.title, snapshot.artist);
-        if new_key == *track_key || snapshot.title.is_empty() {
-            return;
+        if snapshot.title.is_empty() {
+            return need_resync;
+        }
+
+        if new_key == *track_key {
+            // 无 SMTC 时间线且单曲循环播完重播时：若已超过末句歌词 4 秒仍收到 MediaChanged，归零重唱
+            if from_media_event && !snapshot.has_timeline {
+                if let Some(last) = active_lines.last() {
+                    if snapshot.current_position_ms() > last.time_ms.saturating_add(4000) {
+                        snapshot.position_ms = 0;
+                        snapshot.synced_at = if snapshot.playing {
+                            Some(Instant::now())
+                        } else {
+                            None
+                        };
+                        need_resync = true;
+                    }
+                }
+            }
+            return need_resync;
+        }
+
+        // 切歌：无时间线直接从 0 起步；有时间线但仍残留上一首末尾旧时间线时也先归零，待新歌 TimelineChanged 对齐
+        if !snapshot.has_timeline
+            || (snapshot.last_tl_updated_ut == prev_tl_ut
+                && snapshot.last_tl_raw_pos_ms == prev_tl_raw_pos
+                && snapshot.position_ms > 5000)
+        {
+            snapshot.position_ms = 0;
+            snapshot.synced_at = if snapshot.playing {
+                Some(Instant::now())
+            } else {
+                None
+            };
         }
 
         *track_key = new_key;
@@ -637,48 +761,113 @@ mod smtc_impl {
             }
             let _ = tx_ready.send(SmtcSignal::LyricsReady { seq, lines });
         });
+
+        true
     }
 
     fn refresh_playback_and_timeline(
         session: &GlobalSystemMediaTransportControlsSession,
         snapshot: &mut PlaybackSnapshot,
-    ) {
+    ) -> TimelineRefreshResult {
+        let was_playing = snapshot.playing;
+        let mut now_playing = was_playing;
         if let Ok(info) = session.GetPlaybackInfo() {
             if let Ok(status) = info.PlaybackStatus() {
-                snapshot.playing =
-                    status == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
-            }
-        }
-
-        if let Ok(tl) = session.GetTimelineProperties() {
-            let raw_pos_ms = tl
-                .Position()
-                .map(|t| (t.Duration / 10_000).max(0) as u64)
-                .unwrap_or(0);
-            let end_ms = tl
-                .EndTime()
-                .map(|t| (t.Duration / 10_000).max(0) as u64)
-                .unwrap_or(0);
-
-            // 结合 LastUpdatedTime 补偿 SMTC 属性上报到当前时刻的真实时间差
-            let mut calibrated_pos = raw_pos_ms;
-            if snapshot.playing {
-                if let Ok(updated) = tl.LastUpdatedTime() {
-                    let now_ft = current_filetime_100ns();
-                    let diff_100ns = now_ft - updated.UniversalTime;
-                    if updated.UniversalTime > 0 && (0..=21_600_000_000_000).contains(&diff_100ns) {
-                        calibrated_pos = raw_pos_ms.saturating_add((diff_100ns / 10_000) as u64);
+                match status {
+                    GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing => {
+                        now_playing = true;
+                    }
+                    GlobalSystemMediaTransportControlsSessionPlaybackStatus::Changing => {
+                        // 切歌或缓冲过渡态保持原状态，避免副屏误判掉线
+                    }
+                    _ => {
+                        now_playing = false;
                     }
                 }
             }
+        }
 
-            snapshot.position_ms = if end_ms > 0 {
-                calibrated_pos.min(end_ms)
-            } else {
-                calibrated_pos
-            };
+        let prev_pos_ms = snapshot.current_position_ms();
+        let playback_toggled = now_playing != was_playing;
+
+        let mut has_valid_timeline = false;
+        let mut raw_pos_ms = 0u64;
+        let mut end_ms = 0u64;
+        let mut updated_ut = 0i64;
+
+        if let Ok(tl) = session.GetTimelineProperties() {
+            raw_pos_ms = tl
+                .Position()
+                .map(|t| (t.Duration / 10_000).max(0) as u64)
+                .unwrap_or(0);
+            end_ms = tl
+                .EndTime()
+                .map(|t| (t.Duration / 10_000).max(0) as u64)
+                .unwrap_or(0);
+            updated_ut = tl
+                .LastUpdatedTime()
+                .map(|t| t.UniversalTime)
+                .unwrap_or(0);
+
+            has_valid_timeline =
+                end_ms > 0 || raw_pos_ms > 0 || updated_ut > FILETIME_UNIX_DIFF_100NS;
+        }
+
+        if has_valid_timeline {
+            snapshot.has_timeline = true;
+            let tl_changed = updated_ut != snapshot.last_tl_updated_ut
+                || raw_pos_ms != snapshot.last_tl_raw_pos_ms;
+
+            // 仅在持续播放或时间线刚更新时才做 LastUpdatedTime 差值补偿，防止暂停恢复瞬间把暂停时长算进去
+            let mut calibrated_pos = raw_pos_ms;
+            if now_playing && (was_playing || tl_changed) && updated_ut > FILETIME_UNIX_DIFF_100NS {
+                let now_ft = current_filetime_100ns();
+                let diff_100ns = now_ft - updated_ut;
+                if (0..=21_600_000_000_000).contains(&diff_100ns) {
+                    calibrated_pos = raw_pos_ms.saturating_add((diff_100ns / 10_000) as u64);
+                }
+            }
+
+            if end_ms > 0 {
+                calibrated_pos = calibrated_pos.min(end_ms);
+            }
+
+            let jump_ms = calibrated_pos.abs_diff(prev_pos_ms);
+            let seek_detected = was_playing && now_playing && jump_ms >= 600;
+
+            snapshot.playing = now_playing;
+            snapshot.position_ms = calibrated_pos;
             snapshot.duration_ms = end_ms;
-            snapshot.synced_at = Some(Instant::now());
+            snapshot.synced_at = if now_playing {
+                Some(Instant::now())
+            } else {
+                None
+            };
+            snapshot.last_tl_updated_ut = updated_ut;
+            snapshot.last_tl_raw_pos_ms = raw_pos_ms;
+
+            TimelineRefreshResult {
+                seek_detected,
+                playback_toggled,
+            }
+        } else {
+            // SMTC 未上报有效时间线（如旧版 QQ 音乐 Position/EndTime 恒为 0）：
+            // 保护本地计时进度，暂停时冻结、恢复时续接、无关会话刷新绝不清零
+            snapshot.has_timeline = false;
+            snapshot.playing = now_playing;
+            if was_playing && !now_playing {
+                snapshot.position_ms = prev_pos_ms;
+                snapshot.synced_at = None;
+            } else if !was_playing && now_playing {
+                snapshot.synced_at = Some(Instant::now());
+            } else if now_playing && snapshot.synced_at.is_none() {
+                snapshot.synced_at = Some(Instant::now());
+            }
+
+            TimelineRefreshResult {
+                seek_detected: false,
+                playback_toggled,
+            }
         }
     }
 

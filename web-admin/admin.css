@@ -659,6 +659,101 @@ body {
   padding-top: 4px;
 }
 
+/* ---------------- 副屏艺术主题选择网格 ---------------- */
+
+.theme-current-pill {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(245, 230, 200, 0.1);
+  border: 1px solid rgba(245, 230, 200, 0.26);
+  color: #f5e6c8;
+  white-space: nowrap;
+}
+
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 16px 20px 18px;
+}
+
+.theme-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: #101013;
+  color: var(--text);
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  transition:
+    border-color 0.22s ease,
+    background-color 0.22s ease,
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.22s ease;
+}
+
+.theme-card:hover {
+  border-color: var(--border-strong);
+  background: #17171b;
+  transform: translateY(-1px);
+}
+
+.theme-card.is-active {
+  border-color: rgba(245, 230, 200, 0.62);
+  background: #181715;
+  box-shadow:
+    inset 0 1px 0 rgba(245, 230, 200, 0.16),
+    0 0 18px rgba(245, 230, 200, 0.08);
+}
+
+.theme-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.theme-cat {
+  font-size: 11px;
+  color: var(--text-3);
+  letter-spacing: 0.03em;
+}
+
+.theme-card.is-active .theme-cat {
+  color: #f5e6c8;
+}
+
+.theme-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.theme-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.theme-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.theme-desc {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+
 /* ---------------- 底部轻提示 ---------------- */
 
 .toast {
@@ -684,7 +779,8 @@ body {
 
 @media (max-width: 720px) {
   .status-grid,
-  .form-grid {
+  .form-grid,
+  .theme-grid {
     grid-template-columns: 1fr;
   }
   .status-block {

@@ -1,10 +1,11 @@
 use crate::bridges::adb_bridge::AdbBridge;
-use crate::config::{save_config, AppConfig, AppRule};
+use crate::config::{is_valid_theme, save_config, AppConfig, AppRule, DEFAULT_THEME};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::Instant;
 use tokio::sync::{broadcast, Notify, RwLock};
 
 /// 下发给副屏展示页的精简应用视图（严格对应协议 4.1 节）
@@ -26,14 +27,59 @@ pub struct LyricState {
     pub artist: String,
     /// 当前句距离下一句切换的剩余播放时长（毫秒），供副屏长歌词按歌曲时间同步缓移
     pub duration_ms: u64,
+    /// 当前句总时长（毫秒），供副屏按句内真实比例起扫与滚屏
+    pub line_total_ms: u64,
+    /// 当前句已播放时长（毫秒），用于拖动进度条或断线重连时精准对齐句中进度
+    pub line_elapsed_ms: u64,
+    /// 当前整首歌曲的实时播放位置（毫秒），供副屏极细曲目进度丝同步
+    pub track_pos_ms: u64,
+    /// 当前整首歌曲的总时长（毫秒，0 表示来源未提供总时长）
+    pub track_duration_ms: u64,
+    /// 同步序号（拖动进度条或强制校准时递增，避免同句内跳转被去重吞掉）
+    pub sync_seq: u64,
 }
 
 impl LyricState {
-    fn same_visible_content(&self, other: &Self) -> bool {
+    fn same_synced_state(&self, other: &Self) -> bool {
         self.playing == other.playing
             && self.line == other.line
             && self.title == other.title
             && self.artist == other.artist
+            && self.sync_seq == other.sync_seq
+    }
+}
+
+/// 内部歌词状态容器：附带写入时间戳，供断线重连与亮屏同步时动态推算实时句内进度
+#[derive(Default)]
+struct StoredLyrics {
+    state: LyricState,
+    updated_at: Option<Instant>,
+}
+
+impl StoredLyrics {
+    fn live_snapshot(&self) -> LyricState {
+        let mut snap = self.state.clone();
+        if snap.playing {
+            if let Some(at) = self.updated_at {
+                let delta_ms = at.elapsed().as_millis() as u64;
+                if !snap.line.is_empty() {
+                    snap.duration_ms = snap.duration_ms.saturating_sub(delta_ms);
+                    let total = if snap.line_total_ms > 0 {
+                        snap.line_total_ms
+                    } else {
+                        snap.line_elapsed_ms.saturating_add(self.state.duration_ms)
+                    };
+                    snap.line_elapsed_ms = snap.line_elapsed_ms.saturating_add(delta_ms).min(total);
+                }
+                if snap.track_duration_ms > 0 {
+                    snap.track_pos_ms = snap
+                        .track_pos_ms
+                        .saturating_add(delta_ms)
+                        .min(snap.track_duration_ms);
+                }
+            }
+        }
+        snap
     }
 }
 
@@ -42,8 +88,12 @@ impl LyricState {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum WsMessage {
     InitState {
+        theme: String,
         apps: Vec<DisplayApp>,
         lyrics: LyricState,
+    },
+    ThemeUpdate {
+        theme: String,
     },
     AppBadge {
         app_id: String,
@@ -56,6 +106,11 @@ pub enum WsMessage {
         title: String,
         artist: String,
         duration_ms: u64,
+        line_total_ms: u64,
+        line_elapsed_ms: u64,
+        track_pos_ms: u64,
+        track_duration_ms: u64,
+        sync_seq: u64,
     },
 }
 
@@ -64,7 +119,7 @@ pub struct AppState {
     pub config: RwLock<AppConfig>,
     pub data_dir: PathBuf,
     pub unread_map: RwLock<HashMap<String, bool>>,
-    pub lyrics: RwLock<LyricState>,
+    lyrics: RwLock<StoredLyrics>,
     pub adb: Arc<AdbBridge>,
     pub tx: broadcast::Sender<String>,
     pub ws_clients: AtomicUsize,
@@ -82,12 +137,17 @@ impl AppState {
             config: RwLock::new(config),
             data_dir,
             unread_map: RwLock::new(unread),
-            lyrics: RwLock::new(LyricState::default()),
+            lyrics: RwLock::new(StoredLyrics::default()),
             adb,
             tx,
             ws_clients: AtomicUsize::new(0),
             shutdown: Notify::new(),
         }
+    }
+
+    /// 读取经当前时刻动态校准后的歌词快照（确保重连与亮屏瞬间进度对齐）
+    pub async fn live_lyrics(&self) -> LyricState {
+        self.lyrics.read().await.live_snapshot()
     }
 
     /// 构建启用的副屏应用状态列表
@@ -107,11 +167,45 @@ impl AppState {
             .collect()
     }
 
+    /// 读取当前激活的副屏艺术主题（非法值自动回退默认灵动岛）
+    pub async fn current_theme(&self) -> String {
+        let cfg = self.config.read().await;
+        if is_valid_theme(&cfg.theme) {
+            cfg.theme.clone()
+        } else {
+            DEFAULT_THEME.to_string()
+        }
+    }
+
+    /// 切换副屏艺术主题并原子落盘，随即向副屏推送轻量热切换事件
+    pub async fn set_theme(&self, raw: &str) -> Result<String, String> {
+        let normalized = raw.trim().to_ascii_lowercase();
+        if !is_valid_theme(&normalized) {
+            return Err(format!("未知的副屏主题 ID: {raw}"));
+        }
+
+        let snapshot = {
+            let mut cfg = self.config.write().await;
+            cfg.theme = normalized.clone();
+            cfg.clone()
+        };
+
+        save_config(&self.data_dir, &snapshot)?;
+        let msg = WsMessage::ThemeUpdate {
+            theme: normalized.clone(),
+        };
+        if let Ok(payload) = serde_json::to_string(&msg) {
+            let _ = self.tx.send(payload);
+        }
+        Ok(normalized)
+    }
+
     /// 构建全量初始化快照 JSON（新 WebSocket 客户端连入时立即下发）
     pub async fn build_init_payload(&self) -> String {
         let msg = WsMessage::InitState {
+            theme: self.current_theme().await,
             apps: self.display_apps().await,
-            lyrics: self.lyrics.read().await.clone(),
+            lyrics: self.live_lyrics().await,
         };
         serde_json::to_string(&msg).unwrap_or_else(|_| "{}".to_string())
     }
@@ -189,14 +283,19 @@ impl AppState {
             .collect()
     }
 
-    /// 更新当前歌词状态（仅在播放态或歌词句变化时推送，避免进度微调重启动画）
+    /// 更新当前歌词状态（切句、启停或进度条跳转时推送，避免无关重入打断动画）
     pub async fn update_lyrics(&self, next: LyricState) {
         {
             let mut cur = self.lyrics.write().await;
-            if cur.same_visible_content(&next) {
+            if cur.state.same_synced_state(&next) {
                 return;
             }
-            *cur = next.clone();
+            cur.state = next.clone();
+            cur.updated_at = if next.playing {
+                Some(Instant::now())
+            } else {
+                None
+            };
         }
         let msg = WsMessage::LyricUpdate {
             playing: next.playing,
@@ -204,6 +303,11 @@ impl AppState {
             title: next.title,
             artist: next.artist,
             duration_ms: next.duration_ms,
+            line_total_ms: next.line_total_ms,
+            line_elapsed_ms: next.line_elapsed_ms,
+            track_pos_ms: next.track_pos_ms,
+            track_duration_ms: next.track_duration_ms,
+            sync_seq: next.sync_seq,
         };
         if let Ok(payload) = serde_json::to_string(&msg) {
             let _ = self.tx.send(payload);

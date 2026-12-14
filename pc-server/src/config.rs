@@ -5,6 +5,18 @@ use std::path::{Path, PathBuf};
 /// 默认监听端口（配合 adb reverse tcp:8765 tcp:8765）
 pub const DEFAULT_PORT: u16 = 8765;
 
+/// 默认副屏艺术主题 ID
+pub const DEFAULT_THEME: &str = "island";
+
+/// 合法副屏主题 ID 白名单（与 web-display/src/themes.js 保持一致）
+pub const VALID_THEMES: &[&str] = &[
+    "island", "lange", "nixie", "song", "leica", "deco", "solari", "opera", "mcintosh",
+];
+
+pub fn is_valid_theme(id: &str) -> bool {
+    VALID_THEMES.iter().any(|t| *t == id)
+}
+
 /// 单个应用的通知监听通道配置
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NotifyChannels {
@@ -50,6 +62,9 @@ pub struct AppConfig {
     /// Android 壳 Activity 组件名
     #[serde(default = "default_android_component")]
     pub android_component: String,
+    /// 当前激活的副屏艺术主题 ID（通过 PC 管理台一键热切换）
+    #[serde(default = "default_theme")]
+    pub theme: String,
     pub apps: Vec<AppRule>,
 }
 
@@ -61,6 +76,10 @@ fn default_android_component() -> String {
     "com.link.deskstatusbar/.MainActivity".to_string()
 }
 
+fn default_theme() -> String {
+    DEFAULT_THEME.to_string()
+}
+
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
@@ -68,6 +87,7 @@ impl Default for AppConfig {
             adb_path: None,
             auto_launch_app: false,
             android_component: default_android_component(),
+            theme: default_theme(),
             apps: vec![
                 AppRule {
                     id: "wechat".to_string(),

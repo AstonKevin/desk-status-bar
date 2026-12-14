@@ -22,6 +22,7 @@ use rust_embed::RustEmbed;
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::net::TcpListener;
 
 /// 将精简副屏前端产物直接编译内嵌至单文件可执行程序
@@ -55,6 +56,11 @@ struct ExtractIconRequest {
 #[derive(Debug, Deserialize)]
 struct AutostartRequest {
     enabled: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct ThemeRequest {
+    theme: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -138,6 +144,7 @@ async fn main() {
         .route("/api/system/screen/sleep", post(screen_sleep_handler))
         .route("/api/system/screen/wake", post(screen_wake_handler))
         .route("/api/system/autostart", post(autostart_handler))
+        .route("/api/system/theme", post(set_theme_handler))
         .route("/api/icons/extract", post(extract_icon_handler))
         .route("/api/icons/upload/{filename}", post(upload_icon_handler))
         .route("/icons/{*file}", get(serve_icon_handler))
@@ -183,6 +190,11 @@ async fn handle_ws_socket(mut socket: WebSocket, state: Arc<AppState>) {
         return;
     }
 
+    // 每 25 秒发一次轻量保活帧，及时清理 ADB 瞬断导致的半开僵尸连接并喂狗副屏看门狗
+    let mut keepalive = tokio::time::interval(Duration::from_secs(25));
+    keepalive.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    keepalive.tick().await;
+
     loop {
         tokio::select! {
             broadcast_res = rx.recv() => {
@@ -201,11 +213,23 @@ async fn handle_ws_socket(mut socket: WebSocket, state: Arc<AppState>) {
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                 }
             }
+            _ = keepalive.tick() => {
+                if socket.send(Message::Text("{\"type\":\"ping\"}".into())).await.is_err() {
+                    break;
+                }
+            }
             incoming = socket.recv() => {
                 match incoming {
                     Some(Ok(Message::Close(_))) | None => break,
                     Some(Ok(Message::Ping(bytes))) => {
                         if socket.send(Message::Pong(bytes)).await.is_err() {
+                            break;
+                        }
+                    }
+                    Some(Ok(Message::Text(text))) if text.trim() == "sync" => {
+                        // 手机解锁亮屏或从后台恢复时主动拉取毫秒级实时快照，消除歌词漂移
+                        let snapshot = state.build_init_payload().await;
+                        if socket.send(Message::Text(snapshot.into())).await.is_err() {
                             break;
                         }
                     }
@@ -355,16 +379,18 @@ async fn running_apps_handler() -> impl IntoResponse {
     Json(apps)
 }
 
-/// 查询系统整体状态：ADB 连接、歌词状态、开机自启与在线副屏数
+/// 查询系统整体状态：ADB 连接、歌词状态、开机自启、当前主题与在线副屏数
 async fn system_status_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     let adb = state.adb.status().await;
-    let lyrics = state.lyrics.read().await.clone();
+    let lyrics = state.live_lyrics().await;
+    let theme = state.current_theme().await;
     let port = state.config.read().await.port;
     let autostart = tray::is_autostart_enabled();
     Json(serde_json::json!({
         "port": port,
         "ws_clients": state.ws_client_count(),
         "autostart": autostart,
+        "theme": theme,
         "adb": adb,
         "lyrics": lyrics,
     }))
@@ -457,6 +483,30 @@ async fn autostart_handler(Json(req): Json<AutostartRequest>) -> impl IntoRespon
                 ok: false,
                 message: err,
             }),
+        ),
+    }
+}
+
+/// 切换副屏艺术主题并持久化热生效
+async fn set_theme_handler(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<ThemeRequest>,
+) -> impl IntoResponse {
+    match state.set_theme(&req.theme).await {
+        Ok(theme) => (
+            StatusCode::OK,
+            Json(serde_json::json!({
+                "ok": true,
+                "theme": theme,
+                "message": "已切换副屏主题并热生效",
+            })),
+        ),
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({
+                "ok": false,
+                "message": err,
+            })),
         ),
     }
 }
@@ -663,6 +713,7 @@ fn guess_mime(path: &str) -> &'static str {
         Some("ico") => "image/x-icon",
         Some("json") => "application/json; charset=utf-8",
         Some("woff2") => "font/woff2",
+        Some("ttf") => "font/ttf",
         _ => "application/octet-stream",
     }
 }

@@ -1,3 +1,12 @@
+/* 离线高定表盘衬线体子集（仅含 0-9 与 : 共 11 字符，约 3.1 KB，Android/PC 像素级一致） */
+@font-face {
+  font-family: "ClockSerif";
+  src: url("/fonts/clock-serif.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
 :root {
   --bg-canvas: #000000;
   --surface-island: #141416;
@@ -11,6 +20,7 @@
   --lyric-sung: #f5e6c8;
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
     "PingFang SC", "MiSans", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif;
+  --font-clock: "ClockSerif", "Bodoni 72", "Didot", "Times New Roman", Georgia, serif;
   --font-lyric: "Times New Roman", Times, "Noto Serif CJK SC", "Songti SC", "STSong",
     "SimSun", Georgia, serif;
 }
@@ -19,9 +29,9 @@
   box-sizing: border-box;
 }
 
-/* 1600x720 统一比例坐标系：1rem 恒等于设计稿 16px，兼容手机高 DPR 屏幕 */
+/* 50rem x 22.5rem（20:9）统一比例坐标系：800x360 逻辑视口下 1rem = 16px，兼容各 DPR 且免疫最小字号限制 */
 html {
-  font-size: calc(min(100vw / 1600, 100vh / 720) * 16px);
+  font-size: min(2vw, calc(100vh / 22.5));
   width: 100%;
   height: 100%;
   background: var(--bg-canvas);
@@ -44,6 +54,8 @@ body {
 }
 
 .screen {
+  position: relative;
+  isolation: isolate;
   width: 100vw;
   height: 100vh;
   padding: 2.75rem 4.5rem 2.5rem;
@@ -52,17 +64,88 @@ body {
   align-items: center;
   justify-content: space-between;
   background: var(--bg-canvas);
+  overflow: hidden;
 }
 
-/* 未播放音乐时收起歌词舞台，灵动岛与常驻图标自然居中保持视觉平衡 */
-.screen.no-lyrics {
+/* 舞台环境氛围光池：纯径向渐变（零 filter: blur，无离屏纹理内存占用） */
+.ambient-stage {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  background:
+    radial-gradient(
+      46% 54% at 50% 16%,
+      rgba(245, 230, 200, 0.11) 0%,
+      rgba(245, 230, 200, 0.03) 44%,
+      transparent 74%
+    ),
+    radial-gradient(
+      62% 64% at 50% 48%,
+      rgba(88, 118, 174, 0.12) 0%,
+      rgba(44, 62, 102, 0.035) 48%,
+      transparent 78%
+    );
+  transition: opacity 0.9s ease;
+}
+
+.screen[data-music="true"] .ambient-stage {
+  animation: ambientBreath 7.2s ease-in-out infinite;
+}
+
+@keyframes ambientBreath {
+  0%,
+  100% {
+    opacity: 0.62;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* 未播放音乐时平滑让出顶部呼吸感，无 display:none 瞬移硬跳 */
+.screen.theme-island {
   justify-content: center;
-  gap: 5.5rem;
+  gap: 0;
+}
+
+.screen.theme-island .lyric-stage {
+  transition:
+    flex-grow 0.6s cubic-bezier(0.22, 1, 0.36, 1),
+    max-height 0.6s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.45s ease,
+    transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+  max-height: 24rem;
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.screen.theme-island .lyric-stage.is-collapsed {
+  flex: 0.0001;
+  max-height: 0;
+  opacity: 0;
+  transform: translateY(-0.75rem);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.screen.theme-island.no-lyrics:not(.no-dock) .dock-stage {
+  margin-top: 4.5rem;
+}
+
+.screen.theme-island .dock-stage {
+  transition:
+    max-height 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.45s ease,
+    margin-top 0.55s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* ---------------- 1. 顶部灵动岛胶囊 ---------------- */
 
 .island-stage {
+  position: relative;
+  z-index: 1;
   height: 7.5rem;
   width: 100%;
   display: flex;
@@ -76,55 +159,115 @@ body {
   width: 17.5rem;
   height: 5.5rem;
   border-radius: 2.75rem;
-  background: var(--surface-island);
-  border: 1px solid var(--border-hairline);
-  box-shadow:
-    inset 0 1px 0 var(--border-highlight),
-    0 0.75rem 2.25rem rgba(0, 0, 0, 0.75);
+  /* 外层充当 2px 精密边槽底色，内部 island-clip 缩进 2px 露出一圈金属/流光切角 */
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 0.875rem 2.5rem rgba(0, 0, 0, 0.82);
   will-change: width, height, border-radius, transform;
-  transition: border-color 0.32s ease, background-color 0.32s ease;
+  transition: background-color 0.32s ease;
 }
 
-/* 音乐播放中专属：月光银白边缘微光呼吸层（仅动画 opacity，纯 GPU 合成） */
-.island-pill::before {
-  content: "";
+/* 听歌专属 1：外层暖香槟 + 月银呼吸光晕（仅动画 opacity，纯 GPU 合成） */
+.island-aura {
   position: absolute;
   inset: -1px;
   border-radius: inherit;
   pointer-events: none;
-  border: 1px solid rgba(245, 245, 247, 0.28);
-  box-shadow:
-    0 0 1.375rem rgba(245, 245, 247, 0.14),
-    inset 0 1px 0 rgba(255, 255, 255, 0.24);
   opacity: 0;
+  box-shadow:
+    0 0 1.75rem rgba(245, 230, 200, 0.28),
+    0 0 4.25rem rgba(132, 162, 218, 0.18);
+  transition: opacity 0.7s ease;
+}
+
+.island-pill[data-music="true"][data-expanded="false"] .island-aura {
   will-change: opacity;
-  transition: opacity 0.6s ease;
+  animation: auraBreath 4.4s ease-in-out infinite;
 }
 
-.island-pill[data-music="true"][data-expanded="false"]::before {
-  animation: moonlightBreath 4s ease-in-out infinite;
-}
-
-@keyframes moonlightBreath {
+@keyframes auraBreath {
   0%,
   100% {
-    opacity: 0.2;
+    opacity: 0.32;
   }
   50% {
     opacity: 1;
   }
 }
 
-.island-clip {
+/* 听歌专属 2：方案 A 精密环绕流光切角（仅旋转轻量 conic 盘，非播放态完全停机零消耗） */
+.island-rim {
   position: absolute;
   inset: 0;
   border-radius: inherit;
   overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.65s ease;
+}
+
+.island-rim-beam {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 24rem;
+  height: 24rem;
+  margin-left: -12rem;
+  margin-top: -12rem;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    transparent 16deg,
+    rgba(164, 188, 226, 0.44) 56deg,
+    rgba(245, 230, 200, 0.96) 94deg,
+    #fffdf7 110deg,
+    rgba(245, 230, 200, 0.42) 130deg,
+    transparent 164deg,
+    transparent 214deg,
+    rgba(245, 230, 200, 0.34) 268deg,
+    rgba(164, 188, 226, 0.16) 294deg,
+    transparent 332deg,
+    transparent 360deg
+  );
+  transform: rotate(0deg);
+}
+
+.island-pill[data-music="true"][data-expanded="false"] .island-rim {
+  opacity: 1;
+}
+
+.island-pill[data-music="true"][data-expanded="false"] .island-rim-beam {
+  will-change: transform;
+  animation: rimOrbit 7.5s linear infinite;
+}
+
+@keyframes rimOrbit {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* 阳极氧化金属微光泽表面（内缩 2px 精确露出外缘流光切角） */
+.island-clip {
+  position: absolute;
+  inset: 2px;
+  border-radius: inherit;
+  overflow: hidden;
+  background: linear-gradient(155deg, #222227 0%, #151518 48%, #0e0e11 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 240, 0.16),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.6);
+  transition: background 0.32s ease;
 }
 
 .island-pill[data-expanded="true"] {
-  background: var(--surface-elevated);
-  border-color: var(--island-border, var(--border-hairline));
+  background: var(--island-border, rgba(255, 255, 255, 0.24));
+}
+
+.island-pill[data-expanded="true"] .island-clip {
+  background: linear-gradient(155deg, #26262c 0%, #1a1a1e 52%, #131317 100%);
 }
 
 .island-glow {
@@ -154,23 +297,48 @@ body {
 .clock {
   display: inline-flex;
   align-items: baseline;
-  font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum" 1;
+  font-family: var(--font-clock);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: "tnum" 1, "lnum" 1;
   line-height: 1;
 }
 
 .clock-hm {
-  font-size: 3rem;
-  font-weight: 500;
-  letter-spacing: -0.02em;
-  color: var(--text-primary);
+  font-size: 3.25rem;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  /* 铂金月白微渐变表盘立体感（纯静态文字裁切，零离屏模糊内存开销） */
+  background: linear-gradient(180deg, #fffdf8 0%, #f3ece0 55%, #cfc9be 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.clock-colon {
+  font-size: 2.75rem;
+  font-weight: 400;
+  margin: 0 0.12rem;
+  color: rgba(245, 230, 200, 0.86);
+  transform: translateY(-0.18rem);
+  animation: colonPulse 2s ease-in-out infinite;
+}
+
+@keyframes colonPulse {
+  0%,
+  100% {
+    opacity: 0.96;
+  }
+  50% {
+    opacity: 0.34;
+  }
 }
 
 .clock-sec {
   font-size: 1.5rem;
   font-weight: 400;
-  margin-left: 0.1875rem;
-  color: var(--text-tertiary);
+  letter-spacing: 0.04em;
+  margin-left: 0.25rem;
+  color: rgba(245, 245, 247, 0.36);
 }
 
 /* 展开态：应用图标 + 提醒信息 + 低调时间 */
@@ -237,10 +405,12 @@ body {
 }
 
 .alert-time {
-  font-size: 1.375rem;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum" 1;
+  font-family: var(--font-clock);
+  font-size: 1.5rem;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: "tnum" 1, "lnum" 1;
   color: var(--text-tertiary);
   flex-shrink: 0;
 }
@@ -248,6 +418,8 @@ body {
 /* ---------------- 2. 中部 QQ 音乐单行当前歌词 ---------------- */
 
 .lyric-stage {
+  position: relative;
+  z-index: 1;
   width: 100%;
   max-width: 90rem;
   flex: 1;
@@ -309,45 +481,98 @@ body {
   color: var(--lyric-upcoming);
 }
 
-/* 已唱高亮层：暖香槟月白，通过 clip-path 随歌曲进度自左向右平滑扫亮 */
+/* 已唱高亮层：暖香槟月白，通过柔光羽化渐变遮罩自左向右浸润点亮 */
 .lyric-fill {
   position: absolute;
   inset: 0;
   color: var(--lyric-sung);
-  text-shadow: 0 0 0.875rem rgba(245, 230, 200, 0.24);
-  clip-path: inset(0 100% 0 0);
+  text-shadow:
+    0 0 1.125rem rgba(245, 230, 200, 0.34),
+    0 0 0.25rem rgba(255, 248, 232, 0.22);
+  -webkit-mask-image: linear-gradient(
+    90deg,
+    #000 0%,
+    #000 42%,
+    transparent 58%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    90deg,
+    #000 0%,
+    #000 42%,
+    transparent 58%,
+    transparent 100%
+  );
+  -webkit-mask-size: 240% 100%;
+  mask-size: 240% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: 100% 0%;
+  mask-position: 100% 0%;
   pointer-events: none;
-  will-change: clip-path;
+}
+
+@keyframes lyricMaskSweep {
+  from {
+    -webkit-mask-position: 100% 0%;
+    mask-position: 100% 0%;
+  }
+  to {
+    -webkit-mask-position: 0% 0%;
+    mask-position: 0% 0%;
+  }
 }
 
 /* ---------------- 3. 底部按需通知图标区 ---------------- */
 
 .dock-stage {
+  position: relative;
+  z-index: 1;
   width: 100%;
+  max-height: 7rem;
+  opacity: 1;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  transition:
+    max-height 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.45s ease;
 }
 
-/* 常规无通知时完全隐藏不占位 */
+/* 常规无通知时平滑收合高度至 0，避免 display:none 瞬切导致上方歌词或时钟硬跳 */
 .dock-stage.is-empty {
-  display: none;
+  max-height: 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
 }
 
 .dock-strip {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 1.75rem;
 }
 
 .dock-item {
+  width: 4.25rem;
+  margin: 0 0.875rem;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 0.625rem;
+  flex-shrink: 0;
   will-change: transform, opacity;
+  transition:
+    width 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    margin 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 多图标熄灭其中之一时，尾声平滑收拢宽度，其余图标柔和居中不瞬移 */
+.dock-item.is-collapsing {
+  width: 0;
+  margin: 0;
+  overflow: hidden;
 }
 
 .dock-slot {
@@ -362,6 +587,10 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
+  transition:
+    border-color 0.42s ease-out,
+    box-shadow 0.42s ease-out,
+    background-color 0.42s ease-out;
 }
 
 .dock-icon {
@@ -370,6 +599,9 @@ body {
   border-radius: 0.625rem;
   object-fit: contain;
   display: block;
+  transition:
+    opacity 0.45s ease-out,
+    transform 0.45s ease-out;
 }
 
 .dock-dot {
@@ -378,4 +610,66 @@ body {
   border-radius: 50%;
   background: var(--app-color, #f5f5f7);
   box-shadow: 0 0 0.5rem var(--app-color, #f5f5f7);
+  transition:
+    opacity 0.36s ease-out,
+    transform 0.36s ease-out,
+    box-shadow 0.36s ease-out;
+}
+
+/* 渐进熄灭第一阶段：指示光点与彩色边晕先如灯丝余晖般柔和暗去 */
+.dock-item.is-extinguishing .dock-dot {
+  opacity: 0;
+  transform: scale(0.35);
+  box-shadow: 0 0 0 transparent;
+}
+
+.dock-item.is-extinguishing .dock-slot {
+  border-color: rgba(255, 255, 255, 0.05);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.03),
+    0 0 0 transparent;
+  background-color: #0b0b0d;
+}
+
+.dock-item.is-extinguishing .dock-icon {
+  opacity: 0.32;
+  transform: scale(0.94);
+}
+
+/* ---------------- 4. 底部极细曲目进度微光丝 ---------------- */
+
+.track-progress {
+  position: absolute;
+  left: 50%;
+  bottom: 0.875rem;
+  transform: translateX(-50%);
+  width: 40rem;
+  max-width: 72vw;
+  height: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 2;
+  transition: opacity 0.55s ease;
+}
+
+.track-progress.is-active {
+  opacity: 1;
+}
+
+.track-progress-fill {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    rgba(136, 162, 206, 0.58) 0%,
+    rgba(245, 230, 200, 0.94) 86%,
+    #fffaf0 100%
+  );
+  transform-origin: left center;
+  transform: scaleX(0);
+  will-change: transform;
 }

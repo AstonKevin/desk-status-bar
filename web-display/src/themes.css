@@ -1,0 +1,2473 @@
+/* ==================== 主题幕间优雅交叉切换 ==================== */
+/* 全局比例基准：总画布恒为 50rem x 22.5rem（20:9），800x360 手机逻辑视口下 1rem = 16px */
+
+.viewport-stage {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  background: #000000;
+  overflow: hidden;
+}
+
+.theme-stage {
+  width: 100%;
+  height: 100%;
+  opacity: 1;
+  transform: scale(1);
+  transition:
+    opacity 0.52s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.56s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.theme-stage.is-switching {
+  opacity: 0;
+  transform: scale(0.985);
+  transition:
+    opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ==================== 通用静默 ↔ 听歌错峰平滑过渡层 ==================== */
+
+.art-bg-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.dual-stage {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+}
+
+.mode-silent,
+.mode-music {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  will-change: opacity, transform;
+}
+
+/* 静默态：大时钟昂然正中，听歌态退让隐去 */
+.screen[data-music="false"] .mode-silent {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  visibility: visible;
+  transition:
+    opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.14s,
+    transform 0.64s cubic-bezier(0.22, 1, 0.36, 1) 0.14s,
+    visibility 0s linear 0s;
+}
+
+.screen[data-music="true"] .mode-silent {
+  opacity: 0;
+  transform: scale(0.94) translateY(-0.65rem);
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 0.38s cubic-bezier(0.22, 1, 0.36, 1) 0s,
+    transform 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0s,
+    visibility 0s linear 0.42s;
+}
+
+/* 音乐态：错峰 0.16s 柔和浮现，暂停时轻沉退去 */
+.screen[data-music="false"] .mode-music {
+  opacity: 0;
+  transform: scale(0.97) translateY(0.55rem);
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1) 0s,
+    transform 0.4s cubic-bezier(0.22, 1, 0.36, 1) 0s,
+    visibility 0s linear 0.4s;
+}
+
+.screen[data-music="true"] .mode-music {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  visibility: visible;
+  transition:
+    opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.16s,
+    transform 0.64s cubic-bezier(0.22, 1, 0.36, 1) 0.16s,
+    visibility 0s linear 0s;
+}
+
+/* 通用大号表盘时钟与小号退让时钟 */
+.hero-clock,
+.clock-serif-text {
+  font-family: var(--font-clock);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: "tnum" 1, "lnum" 1;
+}
+
+.hero-clock {
+  display: inline-flex;
+  align-items: baseline;
+  font-size: 7.2rem;
+  font-weight: 400;
+  letter-spacing: 0.06em;
+  line-height: 1;
+}
+
+.hero-sec {
+  font-size: 2.1rem;
+  margin-left: 0.55rem;
+  opacity: 0.62;
+}
+
+.mini-sec {
+  font-size: 1rem;
+  margin-left: 0.25rem;
+  opacity: 0.6;
+}
+
+.colon-pulse {
+  display: inline-block;
+  margin: 0 0.15rem;
+  animation: colonPulse 2s ease-in-out infinite;
+}
+
+.hero-clock .colon-pulse {
+  margin: 0 0.28rem;
+}
+
+.center-lyric-block {
+  width: 100%;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 左侧分栏型主题（朗格 / 辉光管 / 黑胶）歌词左对齐 */
+.lyric-line-wrap.is-left-stage {
+  padding: 0.15rem 0;
+  text-align: left;
+}
+
+.lyric-line-wrap.is-left-stage.is-marquee {
+  padding: 0.15rem 1.6rem 0.15rem 0.15rem;
+}
+
+/* 通用高定进度轨道与纯 GPU 游标承载体 */
+.g-rail {
+  position: relative;
+  height: 1.5px;
+  border-radius: 999px;
+  opacity: 0;
+  transition: opacity 0.55s ease;
+}
+
+.g-rail.is-active {
+  opacity: 1;
+}
+
+.g-rail-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  transform-origin: left center;
+  transform: scaleX(0);
+  will-change: transform;
+}
+
+.g-cursor-carrier {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transform: translateX(0%);
+  will-change: transform;
+}
+
+/* 通用主题专属通知铭牌（平滑滑入/柔隐退场） */
+.theme-alert {
+  position: absolute;
+  top: 1.4rem;
+  right: 2.4rem;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.65rem 1.15rem;
+  border-radius: 0.45rem;
+  opacity: 0;
+  transform: translateX(1.2rem);
+  pointer-events: none;
+  transition:
+    opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.46s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.theme-alert.is-open {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.t-alert-icon {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.4rem;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.t-alert-icon.is-round {
+  border-radius: 50%;
+}
+
+.t-alert-copy {
+  min-width: 0;
+}
+
+.t-alert-title {
+  font-size: 1.15rem;
+  font-weight: 600;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.t-alert-sub {
+  font-size: 0.78rem;
+  margin-top: 0.14rem;
+  opacity: 0.78;
+  white-space: nowrap;
+}
+
+.t-alert-time {
+  font-family: var(--font-clock);
+  font-size: 1rem;
+  margin-left: 0.45rem;
+  opacity: 0.62;
+}
+
+/* 非灵动岛艺术主题精巧底部未读 Dock（绝不挤压画幅主体） */
+.screen:not(.theme-island) .dock-stage {
+  max-height: 4.4rem;
+}
+
+.screen:not(.theme-island) .dock-item {
+  width: 3rem;
+  margin: 0 0.5rem;
+  gap: 0.35rem;
+}
+
+.screen:not(.theme-island) .dock-slot {
+  width: 3rem;
+  height: 3rem;
+  border-radius: 0.85rem;
+}
+
+.screen:not(.theme-island) .dock-icon {
+  width: 1.85rem;
+  height: 1.85rem;
+  border-radius: 0.45rem;
+}
+
+.screen:not(.theme-island) .dock-dot {
+  width: 0.3rem;
+  height: 0.3rem;
+}
+
+.dock-stage.dock-right {
+  justify-content: flex-end;
+}
+
+.dock-stage.dock-padded {
+  padding-bottom: 0.45rem;
+}
+
+.dock-stage.dock-leica {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 1.4rem;
+  z-index: 5;
+}
+
+@keyframes slowThemeBreath {
+  0%,
+  100% {
+    opacity: 0.52;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes spinCW {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes spinCCW {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+/* ==================== 1. 朗格萨克森天文月相表盘 ==================== */
+
+.theme-lange {
+  padding: 1.6rem 2.6rem;
+  justify-content: center;
+}
+
+.lange-glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.28;
+  transition: opacity 0.9s ease;
+  background:
+    radial-gradient(40% 80% at 22% 50%, rgba(198, 155, 60, 0.14) 0%, transparent 72%),
+    radial-gradient(65% 75% at 68% 52%, rgba(13, 76, 60, 0.24) 0%, transparent 76%);
+}
+
+.theme-lange[data-music="true"] .lange-glow {
+  animation: slowThemeBreath 7.5s ease-in-out infinite;
+}
+
+.lange-body {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2.6rem;
+  transition: gap 0.58s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.theme-lange[data-music="true"] .lange-body {
+  gap: 2rem;
+}
+
+.lange-dial-col {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lange-dial-svg {
+  width: 15.8rem;
+  height: 15.8rem;
+  transition:
+    width 0.62s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.62s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.theme-lange[data-music="true"] .lange-dial-svg {
+  width: 13.2rem;
+  height: 13.2rem;
+}
+
+.lange-hand {
+  transform-box: view-box;
+  transform-origin: 120px 120px;
+}
+
+@keyframes langeSweep {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.lange-right-col {
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding-left: 2.4rem;
+  border-left: 1px solid rgba(198, 155, 60, 0.18);
+  transition:
+    flex 0.58s cubic-bezier(0.22, 1, 0.36, 1),
+    padding 0.58s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.theme-lange[data-music="true"] .lange-right-col {
+  flex: 1;
+  justify-content: space-between;
+  padding: 0.6rem 0 0.4rem 1.9rem;
+}
+
+.lange-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.lange-bigdate {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-family: var(--font-clock);
+  transition: gap 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.theme-lange[data-music="true"] .lange-bigdate {
+  gap: 0.28rem;
+}
+
+.lange-cell {
+  width: 3.4rem;
+  height: 5.1rem;
+  border-radius: 0.3rem;
+  background: linear-gradient(180deg, #0b1814 0%, #050d0a 100%);
+  border: 1px solid rgba(198, 155, 60, 0.5);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.85);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 3.6rem;
+  color: #f5eedf;
+  line-height: 1;
+  transition:
+    width 0.58s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.58s cubic-bezier(0.22, 1, 0.36, 1),
+    font-size 0.58s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.theme-lange[data-music="true"] .lange-cell {
+  width: 2rem;
+  height: 2.9rem;
+  border-radius: 0.22rem;
+  font-size: 2.1rem;
+  border-color: rgba(198, 155, 60, 0.4);
+}
+
+.lange-colon {
+  color: #c69b3c;
+  font-size: 2.8rem;
+  transition: font-size 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.theme-lange[data-music="true"] .lange-colon {
+  font-size: 1.6rem;
+}
+
+.lange-sec {
+  font-size: 1.5rem;
+  color: rgba(198, 155, 60, 0.62);
+  margin-left: 0.45rem;
+  align-self: flex-end;
+  padding-bottom: 0.35rem;
+  transition: font-size 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.theme-lange[data-music="true"] .lange-sec {
+  font-size: 0.95rem;
+  padding-bottom: 0.12rem;
+}
+
+.lange-status-tag {
+  font-family: var(--font-clock);
+  font-size: 0.78rem;
+  letter-spacing: 0.22em;
+  color: rgba(198, 155, 60, 0.58);
+  opacity: 0;
+  transition: opacity 0.45s ease;
+}
+
+.theme-lange[data-music="true"] .lange-status-tag {
+  opacity: 1;
+}
+
+.lange-mid-stack {
+  position: relative;
+  width: 100%;
+  min-height: 2.4rem;
+  margin: 0.9rem 0 0.5rem;
+  display: flex;
+  align-items: center;
+}
+
+.theme-lange[data-music="true"] .lange-mid-stack {
+  flex: 1;
+  margin: 0;
+}
+
+.lange-silent-sub {
+  font-family: var(--font-clock);
+  font-size: 0.85rem;
+  letter-spacing: 0.28em;
+  color: rgba(198, 155, 60, 0.55);
+  opacity: 1;
+  transition: opacity 0.36s ease;
+}
+
+.theme-lange[data-music="true"] .lange-silent-sub {
+  opacity: 0;
+  position: absolute;
+  pointer-events: none;
+}
+
+.lange-music-pane {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  opacity: 0;
+  transform: translateY(0.45rem);
+  visibility: hidden;
+  transition:
+    opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.14s,
+    transform 0.58s cubic-bezier(0.22, 1, 0.36, 1) 0.14s,
+    visibility 0s linear 0.4s;
+}
+
+.theme-lange[data-music="true"] .lange-music-pane {
+  opacity: 1;
+  transform: translateY(0);
+  visibility: visible;
+  transition:
+    opacity 0.58s cubic-bezier(0.22, 1, 0.36, 1) 0.18s,
+    transform 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.18s,
+    visibility 0s linear 0s;
+}
+
+.theme-lange .lyric-line {
+  font-size: 2.05rem;
+}
+
+.theme-lange .lyric-base {
+  color: #48635a;
+}
+
+.theme-lange .lyric-fill {
+  color: #f5eedf;
+  text-shadow: 0 0 0.65rem rgba(198, 155, 60, 0.35);
+}
+
+.lange-rail {
+  width: 100%;
+  max-width: 24rem;
+  margin-top: 1.2rem;
+  background: rgba(198, 155, 60, 0.22);
+}
+
+.lange-rail-fill {
+  background: #c69b3c;
+}
+
+.lange-diamond {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 0.45rem;
+  height: 0.45rem;
+  background: #f5eedf;
+  border: 1px solid #c69b3c;
+  transform: translate(-50%, -50%) rotate(45deg);
+  box-shadow: 0 0 0.45rem rgba(198, 155, 60, 0.85);
+}
+
+.lange-alert {
+  background: linear-gradient(155deg, #0c1f19 0%, #06100d 100%);
+  border: 1px solid rgba(198, 155, 60, 0.62);
+  color: #f5eedf;
+}
+
+.lange-alert .t-alert-sub {
+  color: #c69b3c;
+}
+
+.theme-lange .dock-slot {
+  background: #081612;
+  border-color: rgba(198, 155, 60, 0.46);
+}
+
+.theme-lange .dock-dot {
+  border-radius: 1px;
+  transform: rotate(45deg);
+}
+
+/* ==================== 2. 1974 IN-18 真空辉光电子管 ==================== */
+
+.theme-nixie {
+  padding: 1.5rem 2.2rem;
+  background:
+    radial-gradient(58% 72% at 24% 58%, rgba(255, 114, 24, 0.14) 0%, transparent 70%),
+    linear-gradient(180deg, #070504 0%, #020202 72%, #0a0604 100%);
+}
+
+.nixie-floor {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 22%;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(48% 85% at 50% 0%, rgba(255, 122, 28, 0.16) 0%, transparent 74%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(14, 10, 8, 0.92) 8%, #050404 100%);
+  border-top: 1px solid rgba(255, 180, 120, 0.09);
+}
+
+.nixie-stage-wrap {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+}
+
+.nixie-silent-rack {
+  align-items: flex-end;
+  justify-content: center;
+  gap: 0.85rem;
+  padding-bottom: 1.8rem;
+}
+
+.nixie-silent-rack .in18-svg {
+  width: 5.8rem;
+  height: 12.8rem;
+}
+
+.nixie-silent-rack .in18-svg.is-small {
+  width: 4.2rem;
+  height: 9.2rem;
+}
+
+.nixie-gap {
+  width: 0.55rem;
+}
+
+.nixie-music-row {
+  align-items: center;
+  gap: 1.8rem;
+}
+
+.nixie-compact-rack {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.42rem;
+  flex-shrink: 0;
+}
+
+.nixie-compact-rack .in18-svg {
+  width: 3rem;
+  height: 6.6rem;
+}
+
+.nixie-dots {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0 0.15rem 2.2rem;
+}
+
+.nixie-dots span {
+  width: 0.35rem;
+  height: 0.35rem;
+  border-radius: 50%;
+  background: #ffd08a;
+  box-shadow: 0 0 0.45rem #ff7a1a;
+  animation: colonPulse 2s ease-in-out infinite;
+}
+
+.nixie-dots.is-big {
+  gap: 1.3rem;
+  padding-bottom: 4.6rem;
+}
+
+.nixie-dots.is-big span {
+  width: 0.5rem;
+  height: 0.5rem;
+}
+
+.in18-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.in18-svg {
+  display: block;
+}
+
+.in18-glow {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-weight: 300;
+  fill: #ffe7c2;
+  text-shadow: 0 0 8px #ff8a24;
+}
+
+.in18-ghost {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-weight: 300;
+  fill: rgba(255, 152, 82, 0.09);
+}
+
+.vfd-window {
+  flex: 1;
+  min-width: 0;
+  border-radius: 0.65rem;
+  background: linear-gradient(165deg, #110b08 0%, #090605 60%, #060403 100%);
+  border: 1px solid rgba(255, 154, 72, 0.24);
+  box-shadow:
+    inset 0 2px 10px rgba(0, 0, 0, 0.9),
+    inset 0 1px 0 rgba(255, 200, 145, 0.12);
+  padding: 1.25rem 1.5rem 1.15rem;
+  position: relative;
+  overflow: hidden;
+}
+
+.vfd-window::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    122deg,
+    rgba(255, 255, 255, 0.045) 0%,
+    rgba(255, 255, 255, 0.015) 36%,
+    transparent 37%
+  );
+}
+
+.vfd-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.9rem;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.75rem;
+  letter-spacing: 0.16em;
+  color: rgba(255, 156, 61, 0.72);
+}
+
+.theme-nixie .lyric-line {
+  font-size: 2rem;
+}
+
+.theme-nixie .lyric-base {
+  color: #5a3620;
+}
+
+.theme-nixie .lyric-fill {
+  color: #ffe8c4;
+  text-shadow: 0 0 0.65rem rgba(255, 132, 32, 0.56);
+}
+
+.vfd-seg-row {
+  display: flex;
+  gap: 0.2rem;
+  align-items: center;
+  margin-top: 1.1rem;
+}
+
+.vfd-seg {
+  flex: 1;
+  height: 0.32rem;
+  border-radius: 1px;
+  background: rgba(255, 138, 43, 0.12);
+  transition: background-color 0.24s ease, box-shadow 0.24s ease;
+}
+
+.vfd-seg.is-lit {
+  background: #ff9c3d;
+  box-shadow: 0 0 0.3rem rgba(255, 132, 32, 0.72);
+}
+
+.vfd-seg.is-lit.is-hot {
+  background: #ff5126;
+  box-shadow: 0 0 0.35rem rgba(255, 72, 32, 0.84);
+}
+
+.nixie-alert {
+  background: linear-gradient(180deg, #24130a 0%, #150b06 100%);
+  border: 1px solid rgba(255, 152, 68, 0.58);
+  color: #ffe7c2;
+  box-shadow: 0 0 1rem rgba(255, 112, 24, 0.24);
+}
+
+.nixie-alert .t-alert-sub {
+  color: #ff9c3d;
+}
+
+.theme-nixie .dock-slot {
+  background: #140c08;
+}
+
+/* ==================== 3. 宋代马远边角夜山手卷 ==================== */
+
+.theme-song {
+  padding: 1.6rem 2.6rem 1.4rem;
+  background: #040506;
+}
+
+.song-mist {
+  animation: slowThemeBreath 9s ease-in-out infinite;
+}
+
+.song-silent-center {
+  align-items: center;
+  justify-content: center;
+  gap: 1.6rem;
+}
+
+.song-hero-clock {
+  color: #f4ecda;
+  text-shadow: 0 0 1.1rem rgba(216, 195, 154, 0.16);
+}
+
+.song-colon {
+  color: #c9b387;
+}
+
+.song-music-layout {
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.song-top-mark {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+}
+
+.song-top-clock {
+  padding-left: 0.9rem;
+  border-left: 1px solid rgba(216, 195, 154, 0.45);
+  font-family: var(--font-clock);
+  font-size: 2.5rem;
+  color: #f2e9d5;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  display: inline-flex;
+  align-items: baseline;
+}
+
+.song-seal {
+  width: 1.75rem;
+  height: 1.75rem;
+  background: #9e2a22;
+  border: 1px solid rgba(235, 118, 102, 0.45);
+  border-radius: 2px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  place-items: center;
+  padding: 0.1rem;
+  color: #f4e8d4;
+  font-family: "Songti SC", "STSong", "SimSun", serif;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 0 0.7rem rgba(158, 42, 34, 0.42);
+}
+
+.song-seal.is-big {
+  width: 2.5rem;
+  height: 2.5rem;
+  font-size: 0.95rem;
+}
+
+.theme-song .lyric-line {
+  font-size: 2.35rem;
+}
+
+.theme-song .lyric-base {
+  color: #58636c;
+}
+
+.theme-song .lyric-fill {
+  color: #f4ecda;
+  text-shadow: 0 0 0.65rem rgba(216, 195, 154, 0.34);
+}
+
+.song-rail {
+  width: 26rem;
+  max-width: 78%;
+  margin-top: 1.4rem;
+  background: rgba(216, 195, 154, 0.2);
+}
+
+.song-rail-fill {
+  background: rgba(216, 195, 154, 0.85);
+}
+
+.song-cinnabar-dot {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 0.42rem;
+  height: 0.42rem;
+  border-radius: 50%;
+  background: #c43e32;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0.45rem rgba(196, 62, 50, 0.9);
+}
+
+.song-alert {
+  background: rgba(8, 9, 10, 0.94);
+  border-radius: 0;
+  border-top: 1px solid rgba(214, 192, 146, 0.55);
+  border-bottom: 1px solid rgba(214, 192, 146, 0.55);
+  color: #f2e9d5;
+}
+
+.theme-song .dock-slot {
+  background: #0a0b0c;
+  border-color: rgba(214, 192, 146, 0.34);
+  border-radius: 0.4rem;
+}
+
+/* ==================== 4. 徕卡 M11 光学取景器 ==================== */
+
+.theme-leica {
+  padding: 1.6rem 2.5rem;
+  background: #000000;
+}
+
+.leica-coat {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  transition: opacity 0.85s ease;
+  background:
+    radial-gradient(60% 70% at 50% 50%, rgba(164, 184, 206, 0.075) 0%, transparent 72%),
+    radial-gradient(35% 45% at 82% 18%, rgba(225, 37, 27, 0.07) 0%, transparent 70%);
+}
+
+.theme-leica[data-music="true"] .leica-coat {
+  opacity: 1;
+}
+
+.leica-frame {
+  position: absolute;
+  inset: 1.1rem 1.6rem;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.lc {
+  position: absolute;
+  width: 1.4rem;
+  height: 1.4rem;
+  border-color: rgba(244, 244, 244, 0.24);
+  transition: border-color 0.6s ease;
+}
+
+.theme-leica[data-music="true"] .lc {
+  border-color: rgba(244, 244, 244, 0.52);
+}
+
+.lc.tl { top: 0; left: 0; border-top: 1px solid; border-left: 1px solid; }
+.lc.tr { top: 0; right: 0; border-top: 1px solid; border-right: 1px solid; }
+.lc.bl { bottom: 0; left: 0; border-bottom: 1px solid; border-left: 1px solid; }
+.lc.br { bottom: 0; right: 0; border-bottom: 1px solid; border-right: 1px solid; }
+
+.leica-cross {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 1.1rem;
+  height: 1.1rem;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0.14;
+}
+
+.leica-silent-layout,
+.leica-music-layout {
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.leica-topbar,
+.leica-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.leica-code,
+.leica-foot {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.75rem;
+  letter-spacing: 0.18em;
+  color: #6d7b87;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.leica-foot {
+  width: 100%;
+  color: #4e5d6a;
+}
+
+.leica-red-dot {
+  display: inline-block;
+  width: 0.42rem;
+  height: 0.42rem;
+  border-radius: 50%;
+  background: #e1251b;
+  box-shadow: 0 0 0.4rem rgba(225, 37, 27, 0.85);
+}
+
+.leica-red-dot.is-dim {
+  opacity: 0.6;
+  box-shadow: none;
+}
+
+.leica-hero-clock {
+  align-self: center;
+  color: #f4f4f4;
+  font-size: 7.4rem;
+}
+
+.leica-colon {
+  color: #e1251b;
+}
+
+.leica-colon-soft {
+  color: #bfc1c2;
+}
+
+.leica-mini-clock {
+  font-family: var(--font-clock);
+  font-size: 2.4rem;
+  color: #f4f4f4;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  display: inline-flex;
+  align-items: baseline;
+}
+
+.leica-meter {
+  position: relative;
+  width: 21rem;
+  height: 1.4rem;
+  opacity: 0;
+  transition: opacity 0.55s ease;
+}
+
+.leica-meter.is-active {
+  opacity: 1;
+}
+
+.leica-meter-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.leica-meter-track {
+  position: absolute;
+  left: 2.38%;
+  right: 2.38%;
+  top: 52%;
+  height: 1.5px;
+}
+
+.leica-meter-fill {
+  position: absolute;
+  inset: 0;
+  background: #f4f4f4;
+  transform-origin: left center;
+  transform: scaleX(0);
+}
+
+.leica-needle {
+  position: absolute;
+  left: 0;
+  top: -0.65rem;
+  width: 2px;
+  height: 1.05rem;
+  background: #e1251b;
+  transform: translateX(-50%);
+  box-shadow: 0 0 0.35rem rgba(225, 37, 27, 0.9);
+}
+
+.leica-needle::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -0.26rem;
+  transform: translateX(-50%);
+  border-left: 0.22rem solid transparent;
+  border-right: 0.22rem solid transparent;
+  border-bottom: 0.3rem solid #e1251b;
+}
+
+.theme-leica .lyric-line {
+  font-size: 2.35rem;
+}
+
+.theme-leica .lyric-base {
+  color: #455562;
+}
+
+.theme-leica .lyric-fill {
+  color: #f4f4f4;
+  text-shadow: 0 0 0.6rem rgba(191, 193, 194, 0.28);
+}
+
+.leica-alert {
+  background: #0c0d0f;
+  border: 1px solid rgba(244, 244, 244, 0.28);
+  border-radius: 0.2rem;
+  color: #f4f4f4;
+}
+
+.theme-leica .dock-slot {
+  background: #0b0c0e;
+  border-color: rgba(244, 244, 244, 0.22);
+  border-radius: 0.4rem;
+}
+
+/* ==================== 5. 巴黎 1925 · 盖茨比黑金阶梯浮雕座钟 ==================== */
+
+.theme-deco {
+  padding: 1.5rem 2.6rem 1.3rem;
+  background: radial-gradient(76% 90% at 50% 42%, #101e36 0%, #060c18 58%, #020306 100%);
+}
+
+.theme-deco[data-music="true"] .deco-rays {
+  animation: slowThemeBreath 6.5s ease-in-out infinite;
+}
+
+.deco-pendulum {
+  transform-box: view-box;
+  transform-origin: 800px 440px;
+  animation: decoPendulum 3.8s ease-in-out infinite;
+}
+
+@keyframes decoPendulum {
+  0%,
+  100% {
+    transform: rotate(-12deg);
+  }
+  50% {
+    transform: rotate(12deg);
+  }
+}
+
+.deco-silent-center {
+  align-items: center;
+  justify-content: center;
+  padding-bottom: 2.2rem;
+}
+
+.deco-shrine {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 1.15rem 2.6rem 1.35rem;
+  border: 1.5px solid rgba(236, 200, 118, 0.72);
+  background: linear-gradient(180deg, rgba(10, 21, 40, 0.92) 0%, rgba(5, 11, 22, 0.94) 100%);
+  box-shadow:
+    inset 0 0 0 4px #050a14,
+    inset 0 0 0 5px rgba(228, 192, 111, 0.34),
+    0 10px 28px rgba(0, 0, 0, 0.78);
+}
+
+.deco-shrine-tag {
+  font-family: var(--font-clock);
+  font-size: 0.72rem;
+  letter-spacing: 0.34em;
+  color: rgba(232, 196, 114, 0.76);
+}
+
+.deco-hero-clock {
+  font-size: 5.8rem;
+  color: #faf3e3;
+  text-shadow: 0 0 1.1rem rgba(228, 192, 111, 0.28);
+}
+
+.deco-colon {
+  color: #e4c06f;
+}
+
+.deco-music-layout {
+  flex-direction: column;
+  align-items: center;
+}
+
+.deco-crown {
+  margin-top: 1.25rem;
+  padding: 0.38rem 1.65rem;
+  border: 1px solid rgba(228, 192, 111, 0.56);
+  background: rgba(7, 16, 30, 0.88);
+  font-family: var(--font-clock);
+  font-size: 2.15rem;
+  color: #faf3e3;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  display: inline-flex;
+  align-items: baseline;
+}
+
+.theme-deco .center-lyric-block {
+  padding: 0 7.2rem 2.4rem;
+}
+
+.theme-deco .lyric-line {
+  font-size: 2.25rem;
+}
+
+.theme-deco .lyric-base {
+  color: #4f6785;
+}
+
+.theme-deco .lyric-fill {
+  color: #faf3e3;
+  text-shadow: 0 0 0.7rem rgba(228, 192, 111, 0.45);
+}
+
+.deco-rail {
+  width: 24rem;
+  max-width: 82%;
+  margin-top: 1.25rem;
+  background: rgba(228, 192, 111, 0.28);
+}
+
+.deco-rail-fill {
+  background: linear-gradient(90deg, #16986d 0%, #e4c06f 100%);
+}
+
+.deco-diamond {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 0.5rem;
+  height: 0.5rem;
+  background: #6ce8bc;
+  border: 1px solid #fae5a6;
+  transform: translate(-50%, -50%) rotate(45deg);
+  box-shadow: 0 0 0.45rem rgba(228, 192, 111, 0.9);
+}
+
+.deco-alert {
+  right: auto;
+  left: 50%;
+  top: 1.4rem;
+  transform: translate(-50%, -0.8rem);
+  background: linear-gradient(180deg, #101f36 0%, #07101e 100%);
+  border: 1px solid #e4c06f;
+  border-radius: 0;
+  box-shadow:
+    inset 0 0 0 2px #07101e,
+    inset 0 0 0 3px rgba(228, 192, 111, 0.38),
+    0 8px 20px rgba(0, 0, 0, 0.85);
+  color: #faf3e3;
+}
+
+.deco-alert.is-open {
+  transform: translate(-50%, 0);
+}
+
+.deco-alert .t-alert-sub {
+  color: #e4c06f;
+}
+
+.theme-deco .dock-slot {
+  background: #0b1628;
+  border-color: rgba(228, 192, 111, 0.52);
+  border-radius: 0.35rem;
+}
+
+.theme-deco .dock-dot {
+  border-radius: 1px;
+  transform: rotate(45deg);
+}
+
+/* ==================== 6. 意大利 Solari di Udine 1966 机械翻页钟 ==================== */
+
+.theme-solari {
+  padding: 0;
+  justify-content: space-between;
+  background:
+    radial-gradient(64% 80% at 50% 48%, #1a1d22 0%, #0d0f12 62%, #07080a 100%);
+}
+
+/* 顶部 1960s 欧洲航空/车站拉丝炭铝铭条 */
+.sf-header {
+  position: relative;
+  z-index: 3;
+  width: 100%;
+  height: 2.15rem;
+  padding: 0 1.8rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  background: linear-gradient(180deg, #252930 0%, #171a20 58%, #101216 100%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
+}
+
+.sf-brand-block {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.sf-orange-tag {
+  padding: 0.16rem 0.58rem;
+  border-radius: 0.16rem;
+  background: #f25c19;
+  color: #0b0c0e;
+  font-family: "Helvetica Neue", "SF Pro Display", "HarmonyOS Sans SC", Arial, sans-serif;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  line-height: 1.15;
+}
+
+.sf-brand-sub {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.68rem;
+  letter-spacing: 0.2em;
+  color: rgba(244, 241, 234, 0.72);
+}
+
+.sf-route-strip {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.68rem;
+  letter-spacing: 0.22em;
+  color: rgba(244, 241, 234, 0.58);
+}
+
+.sf-route-silent,
+.sf-route-music {
+  white-space: nowrap;
+  transition: opacity 0.42s ease;
+}
+
+.sf-route-music {
+  position: absolute;
+  opacity: 0;
+  color: #ff8e4d;
+}
+
+.theme-solari[data-music="true"] .sf-route-silent {
+  opacity: 0;
+}
+
+.theme-solari[data-music="true"] .sf-route-music {
+  opacity: 1;
+}
+
+.sf-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  padding: 0.18rem 0.65rem;
+  border-radius: 0.2rem;
+  background: #0a0c0f;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.sf-status-led {
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 50%;
+  background: #e5b82e;
+  box-shadow: 0 0 0.4rem rgba(229, 184, 46, 0.85);
+  transition: background-color 0.4s ease, box-shadow 0.4s ease;
+}
+
+.theme-solari[data-music="true"] .sf-status-led {
+  background: #f25c19;
+  box-shadow: 0 0 0.45rem rgba(242, 92, 25, 0.92);
+}
+
+.sf-status-txt {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.66rem;
+  letter-spacing: 0.14em;
+  color: #f4f1ea;
+  white-space: nowrap;
+}
+
+/* 中央机械翻页主板（静默↔听歌全程纯 GPU transform，零 Layout 重排、恒定 60fps） */
+.sf-board {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  padding: 0.9rem 2rem 0.6rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.sf-rack {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 0.62rem;
+  transform-origin: center center;
+  transform: translate3d(0, 0, 0) scale(1);
+  will-change: transform;
+  transition: transform 0.64s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.theme-solari[data-music="true"] .sf-rack {
+  transform: translate3d(0, -4.45rem, 0) scale(0.55);
+}
+
+/* 单个机械翻页牌槽位（尺寸恒定不重排，缩放完全交给父级 GPU 矩阵） */
+.sf-slot {
+  --sf-w: 7.2rem;
+  --sf-h: 11.4rem;
+  --sf-fs: 7.6rem;
+  padding: 0.26rem;
+  border-radius: 0.62rem;
+  background: #07080a;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow:
+    inset 0 3px 8px rgba(0, 0, 0, 0.92),
+    0 6px 18px rgba(0, 0, 0, 0.65);
+}
+
+.sf-slot.is-sec {
+  --sf-w: 4.5rem;
+  --sf-h: 7.4rem;
+  --sf-fs: 4.9rem;
+}
+
+/* 4 层物理叶片 3D 容器（自带底层多页 PVC 叠层阴影） */
+.sf-card {
+  position: relative;
+  width: var(--sf-w);
+  height: var(--sf-h);
+  border-radius: 0.42rem;
+  perspective: 30rem;
+  box-shadow:
+    0 2px 0 #1e2127,
+    0 4px 0 #090a0d,
+    0 5px 0 #191c22;
+}
+
+.sf-half {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 50%;
+  overflow: hidden;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.sf-top,
+.sf-flip-top {
+  top: 0;
+  border-radius: 0.42rem 0.42rem 0 0;
+  background: linear-gradient(180deg, #272b32 0%, #1d2026 65%, #16181d 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.sf-bot,
+.sf-flip-bot {
+  bottom: 0;
+  border-radius: 0 0 0.42rem 0.42rem;
+  background: linear-gradient(180deg, #121419 0%, #1a1d23 22%, #15171c 100%);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.55);
+}
+
+.sf-glyph {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: var(--sf-h);
+  line-height: var(--sf-h);
+  text-align: center;
+  font-family: "Helvetica Neue", "SF Pro Display", "HarmonyOS Sans SC", Arial, sans-serif;
+  font-size: var(--sf-fs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums lining-nums;
+  color: #f4f1ea;
+  letter-spacing: -0.02em;
+}
+
+.sf-top .sf-glyph,
+.sf-flip-top .sf-glyph {
+  top: 0;
+}
+
+.sf-bot .sf-glyph,
+.sf-flip-bot .sf-glyph {
+  top: -100%;
+}
+
+/* 动态翻页折光暗影层（仅动画 opacity，纯 GPU 零 filter 显存分配） */
+.sf-flip-top::after,
+.sf-flip-bot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #000000;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* 静态待命时隐藏动态叶片，仅在 520ms 翻页周期内激活 GPU 3D 合成 */
+.sf-flip-top {
+  z-index: 3;
+  transform-origin: center bottom;
+  opacity: 0;
+  will-change: transform;
+}
+
+.sf-flip-bot {
+  z-index: 4;
+  transform-origin: center top;
+  transform: rotateX(90deg);
+  opacity: 0;
+  will-change: transform;
+}
+
+/* 精准 240ms 中缝无缝接力：前半段重力加速下翻，后半段等角速度承接、柔和阻尼落定无穿模 */
+.sf-card.is-flipping .sf-flip-top {
+  opacity: 1;
+  animation: sfDropTop 0.24s cubic-bezier(0.42, 0.04, 0.88, 0.45) forwards;
+}
+
+.sf-card.is-flipping .sf-flip-top::after {
+  animation: sfShadeIn 0.24s ease-in forwards;
+}
+
+.sf-card.is-flipping .sf-flip-bot {
+  animation: sfLandBot 0.28s cubic-bezier(0.14, 0.56, 0.28, 1) 0.24s forwards;
+}
+
+.sf-card.is-flipping .sf-flip-bot::after {
+  animation: sfShadeOut 0.28s ease-out 0.24s forwards;
+}
+
+@keyframes sfDropTop {
+  0% {
+    transform: rotateX(0deg);
+    opacity: 1;
+  }
+  99% {
+    transform: rotateX(-90deg);
+    opacity: 1;
+  }
+  100% {
+    transform: rotateX(-90deg);
+    opacity: 0;
+  }
+}
+
+@keyframes sfLandBot {
+  0% {
+    transform: rotateX(90deg);
+    opacity: 1;
+  }
+  100% {
+    transform: rotateX(0deg);
+    opacity: 1;
+  }
+}
+
+@keyframes sfShadeIn {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 0.55;
+  }
+}
+
+@keyframes sfShadeOut {
+  0% {
+    opacity: 0.48;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* 物理中缝切割线与左右拉丝镀铬金属铰链销 */
+.sf-seam {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 2px;
+  margin-top: -1px;
+  z-index: 6;
+  background: #040507;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.08);
+  pointer-events: none;
+}
+
+.sf-hinge {
+  position: absolute;
+  top: 50%;
+  width: 0.34rem;
+  height: 1.05rem;
+  margin-top: -0.525rem;
+  z-index: 7;
+  border-radius: 0.1rem;
+  background: linear-gradient(180deg, #adb5c0 0%, #58606b 48%, #262a30 100%);
+  border: 0.5px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+  pointer-events: none;
+}
+
+.sf-hinge-l {
+  left: -0.06rem;
+}
+
+.sf-hinge-r {
+  right: -0.06rem;
+}
+
+.sf-slot.is-sec .sf-hinge {
+  width: 0.24rem;
+  height: 0.72rem;
+  margin-top: -0.36rem;
+}
+
+/* 时分分隔双琥珀指示珠 */
+.sf-colon {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.45rem;
+  padding: 0 0.22rem 4.1rem;
+}
+
+.sf-colon span {
+  width: 0.58rem;
+  height: 0.58rem;
+  border-radius: 50%;
+  background: #f25c19;
+  box-shadow: 0 0 0.55rem rgba(242, 92, 25, 0.78);
+  animation: colonPulse 2s ease-in-out infinite;
+}
+
+.sf-sec-divider {
+  width: 0.45rem;
+}
+
+/* 听歌专属：机场出发大牌风格机械槽歌词板（绝对定位错峰溶解，零重排） */
+.sf-lyric-plate {
+  position: absolute;
+  left: 50%;
+  bottom: 0.9rem;
+  width: calc(100% - 4rem);
+  max-width: 44rem;
+  padding: 0.85rem 1.4rem 0.95rem;
+  border-radius: 0.5rem;
+  background: linear-gradient(180deg, #1b1e24 0%, #13161b 50%, #0f1115 100%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.75);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate3d(-50%, 1.1rem, 0) scale(0.97);
+  will-change: transform, opacity;
+  transition:
+    opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1) 0s,
+    transform 0.4s cubic-bezier(0.22, 1, 0.36, 1) 0s,
+    visibility 0s linear 0.4s;
+}
+
+.theme-solari[data-music="true"] .sf-lyric-plate {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translate3d(-50%, 0, 0) scale(1);
+  transition:
+    opacity 0.58s cubic-bezier(0.22, 1, 0.36, 1) 0.16s,
+    transform 0.62s cubic-bezier(0.22, 1, 0.36, 1) 0.16s,
+    visibility 0s linear 0s;
+}
+
+/* 歌词板水平机械折缝线 */
+.sf-lyric-plate::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 52%;
+  height: 1px;
+  background: rgba(0, 0, 0, 0.52);
+  pointer-events: none;
+}
+
+.sf-plate-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.35rem;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.62rem;
+  letter-spacing: 0.2em;
+  color: rgba(244, 241, 234, 0.48);
+}
+
+.sf-plate-tag {
+  padding: 0.08rem 0.4rem;
+  border-radius: 0.12rem;
+  background: rgba(242, 92, 25, 0.2);
+  color: #ff8e4d;
+  border: 1px solid rgba(242, 92, 25, 0.45);
+}
+
+.theme-solari .lyric-line {
+  font-size: 2.15rem;
+}
+
+.theme-solari .lyric-base {
+  color: #555c68;
+}
+
+.theme-solari .lyric-fill {
+  color: #f4f1ea;
+  text-shadow: 0 0 0.65rem rgba(242, 92, 25, 0.32);
+}
+
+.sf-rail {
+  width: 100%;
+  height: 2.5px;
+  margin-top: 0.8rem;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.sf-rail-fill {
+  background: linear-gradient(90deg, #d64b12 0%, #f25c19 72%, #ffb067 100%);
+}
+
+.sf-slider-block {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 0.72rem;
+  height: 0.44rem;
+  border-radius: 0.1rem;
+  background: #f4f1ea;
+  border: 1px solid #f25c19;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0.45rem rgba(242, 92, 25, 0.85);
+}
+
+/* 底部拉丝金属槛（无通知显铭文，来通知无缝承托底部 Dock） */
+.sf-footer {
+  position: relative;
+  z-index: 3;
+  width: 100%;
+  min-height: 1.95rem;
+  padding: 0.25rem 1.8rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  background: linear-gradient(180deg, #12151a 0%, #191d24 100%);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.sf-rivet {
+  width: 0.54rem;
+  height: 0.54rem;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #c2cad4 0%, #525964 60%, #1a1d22 100%);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  flex-shrink: 0;
+}
+
+.sf-footer-center {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.sf-foot-meta {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.58rem;
+  letter-spacing: 0.24em;
+  color: rgba(244, 241, 234, 0.4);
+}
+
+.theme-solari:not(.no-dock) .sf-foot-meta {
+  display: none;
+}
+
+.sf-alert {
+  top: 2.75rem;
+  background: linear-gradient(180deg, #1d2026 0%, #121418 100%);
+  border: 1px solid rgba(242, 92, 25, 0.72);
+  border-left: 4px solid #f25c19;
+  border-radius: 0.28rem;
+  color: #f4f1ea;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.85);
+}
+
+.sf-alert .t-alert-sub {
+  color: #ff8e4d;
+}
+
+.theme-solari .dock-slot {
+  background: #171a20;
+  border-color: rgba(242, 92, 25, 0.48);
+  border-radius: 0.5rem;
+}
+
+/* ==================== 7. 歌剧院勃艮第丝绒黑胶沙龙（实体黑胶常驻） ==================== */
+
+.theme-opera {
+  padding: 1.5rem 2.5rem;
+  justify-content: center;
+  background:
+    radial-gradient(62% 85% at 26% 50%, rgba(112, 20, 42, 0.56) 0%, transparent 72%),
+    radial-gradient(75% 95% at 74% 48%, rgba(72, 12, 26, 0.48) 0%, #140408 56%, #050103 100%);
+}
+
+/* 剧场丝绒垂幕柔和竖向暗褶质感（纯线性渐变，零模糊开销） */
+.opera-curtain {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.42;
+  background: repeating-linear-gradient(
+    90deg,
+    rgba(255, 196, 170, 0.025) 0px,
+    rgba(18, 3, 7, 0.34) 24px,
+    rgba(98, 16, 36, 0.22) 48px,
+    rgba(12, 2, 5, 0.4) 72px
+  );
+}
+
+.opera-body {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2.3rem;
+  transition: gap 0.58s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.theme-opera[data-music="true"] .opera-body {
+  gap: 1.8rem;
+}
+
+.opera-turntable {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.opera-vinyl-svg {
+  width: 16.6rem;
+  height: 15.4rem;
+  overflow: visible;
+  transition:
+    width 0.62s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.62s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.theme-opera[data-music="true"] .opera-vinyl-svg {
+  width: 14.2rem;
+  height: 13.2rem;
+}
+
+.opera-strobe-dot {
+  fill: #6e3514;
+  transition: fill 0.5s ease;
+}
+
+.theme-opera[data-music="true"] .opera-strobe-dot {
+  fill: #ffa03c;
+}
+
+.opera-vinyl-spin {
+  transform-box: view-box;
+  transform-origin: 122px 130px;
+  animation: spinCW 6.5s linear infinite;
+  animation-play-state: paused;
+}
+
+.theme-opera[data-music="true"] .opera-vinyl-spin {
+  animation-play-state: running;
+}
+
+.opera-tonearm {
+  transform-box: view-box;
+  transform-origin: 234px 48px;
+  transition: transform 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.opera-right {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding-left: 2rem;
+  border-left: 1px solid rgba(217, 179, 108, 0.22);
+  transition: padding 0.58s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.theme-opera[data-music="true"] .opera-right {
+  justify-content: space-between;
+  padding: 0.7rem 0 0.45rem 1.7rem;
+}
+
+.opera-right-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.7rem;
+}
+
+.opera-kicker,
+.opera-rpm {
+  font-family: var(--font-clock);
+  font-size: 0.68rem;
+  letter-spacing: 0.16em;
+  white-space: nowrap;
+  color: rgba(217, 179, 108, 0.72);
+}
+
+.opera-rpm {
+  opacity: 0.62;
+}
+
+.opera-clock-row {
+  display: flex;
+  align-items: center;
+}
+
+.opera-main-clock {
+  display: inline-flex;
+  align-items: baseline;
+  font-family: var(--font-clock);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-size: 4.9rem;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  color: #faf0e0;
+  text-shadow: 0 0 1rem rgba(217, 179, 108, 0.28);
+  transition: font-size 0.58s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.theme-opera[data-music="true"] .opera-main-clock {
+  font-size: 2.4rem;
+}
+
+.opera-colon {
+  color: #d9b36c;
+}
+
+.opera-sec {
+  font-size: 1.6rem;
+  margin-left: 0.4rem;
+  color: rgba(217, 179, 108, 0.68);
+  transition: font-size 0.56s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.theme-opera[data-music="true"] .opera-sec {
+  font-size: 0.95rem;
+}
+
+.opera-mid-stack {
+  position: relative;
+  width: 100%;
+  min-height: 2.2rem;
+  margin-top: 1rem;
+  display: flex;
+  align-items: center;
+}
+
+.theme-opera[data-music="true"] .opera-mid-stack {
+  flex: 1;
+  margin-top: 0;
+}
+
+.opera-silent-plaque {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  width: 100%;
+  max-width: 21rem;
+  font-family: var(--font-clock);
+  font-size: 0.72rem;
+  letter-spacing: 0.24em;
+  color: rgba(217, 179, 108, 0.66);
+  opacity: 1;
+  transition: opacity 0.36s ease;
+}
+
+.theme-opera[data-music="true"] .opera-silent-plaque {
+  opacity: 0;
+  position: absolute;
+  pointer-events: none;
+}
+
+.opera-plaque-line {
+  flex: 1;
+  height: 1px;
+  background: rgba(217, 179, 108, 0.38);
+}
+
+.opera-music-pane {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  opacity: 0;
+  transform: translateY(0.45rem);
+  visibility: hidden;
+  transition:
+    opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.14s,
+    transform 0.58s cubic-bezier(0.22, 1, 0.36, 1) 0.14s,
+    visibility 0s linear 0.4s;
+}
+
+.theme-opera[data-music="true"] .opera-music-pane {
+  opacity: 1;
+  transform: translateY(0);
+  visibility: visible;
+  transition:
+    opacity 0.58s cubic-bezier(0.22, 1, 0.36, 1) 0.18s,
+    transform 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.18s,
+    visibility 0s linear 0s;
+}
+
+.theme-opera .lyric-line {
+  font-size: 2.05rem;
+  font-style: italic;
+}
+
+.theme-opera .lyric-base {
+  color: #82535e;
+}
+
+.theme-opera .lyric-fill {
+  color: #faf0e0;
+  text-shadow: 0 0 0.7rem rgba(217, 179, 108, 0.42);
+}
+
+.opera-rail {
+  width: 100%;
+  max-width: 24rem;
+  margin-top: 1.25rem;
+  background: rgba(217, 179, 108, 0.24);
+}
+
+.opera-rail-fill {
+  background: #d9b36c;
+}
+
+.opera-dot {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: #faf0e0;
+  border: 1px solid #d9b36c;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0.45rem rgba(217, 179, 108, 0.85);
+}
+
+.opera-alert {
+  background: linear-gradient(155deg, #2b0911 0%, #140408 100%);
+  border: 1px solid rgba(217, 179, 108, 0.65);
+  color: #f8efe0;
+}
+
+.opera-alert .t-alert-sub {
+  color: #d9b36c;
+}
+
+.theme-opera .dock-slot {
+  background: #1e070c;
+  border-color: rgba(217, 179, 108, 0.5);
+}
+
+/* ==================== 8. 麦景图 Hi-Fi 湖蓝双指针 VU 功放面板 ==================== */
+
+.theme-mcintosh {
+  padding: 0;
+  justify-content: space-between;
+  background:
+    radial-gradient(40% 58% at 18% 42%, rgba(6, 120, 232, 0.14) 0%, transparent 72%),
+    radial-gradient(40% 58% at 82% 42%, rgba(6, 120, 232, 0.14) 0%, transparent 72%),
+    linear-gradient(180deg, #07090d 0%, #020305 55%, #06080c 100%);
+}
+
+/* 上下拉丝阳极氧化铝合金机箱边框 */
+.mc-bezel-top,
+.mc-bezel-bottom {
+  position: relative;
+  z-index: 3;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 1.4rem;
+  flex-shrink: 0;
+  background: linear-gradient(180deg, #3c444e 0%, #1c2128 45%, #12151a 100%);
+}
+
+.mc-bezel-top {
+  height: 1.75rem;
+  border-bottom: 1.5px solid #596574;
+}
+
+.mc-bezel-bottom {
+  height: 1.35rem;
+  border-top: 1.5px solid #485360;
+}
+
+.mc-screw {
+  width: 0.62rem;
+  height: 0.62rem;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #cfd8e3 0%, #5b6673 60%, #1c2026 100%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.mc-brand {
+  font-family: "Times New Roman", Georgia, serif;
+  font-size: 0.92rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: #22e578;
+  text-shadow: 0 0 0.55rem rgba(24, 216, 107, 0.58);
+}
+
+.mc-model {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.64rem;
+  font-weight: 400;
+  letter-spacing: 0.2em;
+  color: rgba(162, 240, 194, 0.78);
+}
+
+.mc-guard {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.6rem;
+  letter-spacing: 0.16em;
+  color: rgba(214, 224, 236, 0.7);
+}
+
+.mc-guard-led {
+  width: 0.42rem;
+  height: 0.42rem;
+  border-radius: 50%;
+  background: #18d86b;
+  box-shadow: 0 0 0.45rem rgba(24, 216, 107, 0.85);
+}
+
+.theme-mcintosh[data-music="true"] .mc-guard-led {
+  background: #ff453a;
+  box-shadow: 0 0 0.5rem rgba(255, 69, 58, 0.9);
+}
+
+.mc-spec {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.6rem;
+  letter-spacing: 0.24em;
+  color: rgba(180, 198, 214, 0.62);
+}
+
+/* 中央黑钢化玻璃功放面板 */
+.mc-chassis {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  padding: 0.85rem 2rem 0.65rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.mc-meters-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.4rem;
+  width: 100%;
+}
+
+.mc-meter-box {
+  flex-shrink: 0;
+}
+
+.mc-meter-svg {
+  display: block;
+  width: 13.2rem;
+  height: 8.4rem;
+  transition:
+    width 0.58s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.58s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.theme-mcintosh[data-music="true"] .mc-meter-svg {
+  width: 11.2rem;
+  height: 7.1rem;
+}
+
+/* 湖蓝 VU 指针：静默停靠在 -40dB 左侧，听歌启动有机双声道律动（0 JS 轮询） */
+.mc-needle {
+  transform-box: view-box;
+  transform-origin: 110px 146px;
+  transform: rotate(-42deg);
+  transition: transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.theme-mcintosh[data-music="true"] .mc-needle-l {
+  animation: vuSwingL 4.6s ease-in-out infinite;
+}
+
+.theme-mcintosh[data-music="true"] .mc-needle-r {
+  animation: vuSwingR 5.3s ease-in-out infinite;
+}
+
+@keyframes vuSwingL {
+  0% { transform: rotate(-22deg); }
+  14% { transform: rotate(8deg); }
+  28% { transform: rotate(-10deg); }
+  43% { transform: rotate(24deg); }
+  58% { transform: rotate(-4deg); }
+  74% { transform: rotate(17deg); }
+  88% { transform: rotate(-16deg); }
+  100% { transform: rotate(-22deg); }
+}
+
+@keyframes vuSwingR {
+  0% { transform: rotate(-18deg); }
+  16% { transform: rotate(15deg); }
+  33% { transform: rotate(-6deg); }
+  49% { transform: rotate(26deg); }
+  65% { transform: rotate(2deg); }
+  81% { transform: rotate(-14deg); }
+  92% { transform: rotate(12deg); }
+  100% { transform: rotate(-18deg); }
+}
+
+.mc-center-display {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+}
+
+.mc-green-clock {
+  display: inline-flex;
+  align-items: baseline;
+  font-family: var(--font-clock);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-size: 3.9rem;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  color: #ebfff4;
+  text-shadow:
+    0 0 0.85rem rgba(24, 216, 107, 0.55),
+    0 0 0.25rem rgba(180, 255, 212, 0.35);
+  transition: font-size 0.58s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.theme-mcintosh[data-music="true"] .mc-green-clock {
+  font-size: 2.5rem;
+}
+
+.mc-colon {
+  color: #22e578;
+}
+
+.mc-sec {
+  font-size: 1.25rem;
+  margin-left: 0.25rem;
+  color: rgba(34, 229, 120, 0.72);
+  transition: font-size 0.56s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.theme-mcintosh[data-music="true"] .mc-sec {
+  font-size: 0.95rem;
+}
+
+.mc-center-meta {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.72rem;
+  letter-spacing: 0.2em;
+  color: rgba(34, 229, 120, 0.78);
+  padding: 0.2rem 0.7rem;
+  border: 1px solid rgba(34, 229, 120, 0.28);
+  border-radius: 0.2rem;
+  background: rgba(6, 28, 16, 0.52);
+  white-space: nowrap;
+}
+
+/* 黑玻通栏歌词槽（静默平滑收合，听歌柔化展开） */
+.mc-lyric-bay {
+  width: 100%;
+  max-height: 0;
+  opacity: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  transform: translateY(0.45rem);
+  transition:
+    max-height 0.58s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.48s ease,
+    transform 0.56s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.theme-mcintosh[data-music="true"] .mc-lyric-bay {
+  max-height: 5.8rem;
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.theme-mcintosh .lyric-line {
+  font-size: 2.15rem;
+}
+
+.theme-mcintosh .lyric-base {
+  color: #3f5b78;
+}
+
+.theme-mcintosh .lyric-fill {
+  color: #eef8ff;
+  text-shadow: 0 0 0.7rem rgba(34, 184, 255, 0.52);
+}
+
+.mc-rail {
+  width: 32rem;
+  max-width: 84%;
+  margin-top: 0.75rem;
+  background: rgba(34, 184, 255, 0.24);
+}
+
+.mc-rail-fill {
+  background: linear-gradient(90deg, #0678e8 0%, #22b8ff 65%, #22e578 100%);
+}
+
+.mc-rail-dot {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: #ffffff;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0.5rem #22b8ff;
+}
+
+/* 底部实体旋钮与居中按需通知槽 */
+.mc-bottom-deck {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0 0.6rem;
+}
+
+.mc-knob-unit {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+  flex-shrink: 0;
+}
+
+.mc-knob-svg {
+  width: 3.6rem;
+  height: 3.6rem;
+  transition:
+    width 0.56s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.56s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.theme-mcintosh[data-music="true"] .mc-knob-svg {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+
+.mc-knob-label {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.58rem;
+  letter-spacing: 0.22em;
+  color: rgba(34, 229, 120, 0.75);
+}
+
+.mc-dock-center {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+}
+
+.mc-alert {
+  top: 2.3rem;
+  background: linear-gradient(180deg, #0b1624 0%, #050a12 100%);
+  border: 1px solid rgba(34, 184, 255, 0.62);
+  color: #eef8ff;
+  box-shadow: 0 0 1rem rgba(6, 120, 232, 0.32);
+}
+
+.mc-alert .t-alert-sub {
+  color: #22e578;
+}
+
+.theme-mcintosh .dock-slot {
+  background: #0a1018;
+  border-color: rgba(34, 184, 255, 0.45);
+}

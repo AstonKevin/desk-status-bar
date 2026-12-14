@@ -10,6 +10,73 @@
     "#FF453A",
   ];
 
+  // 与后端 VALID_THEMES 与副屏 web-display/src/themes.js 严格对齐的 9 套主题目录
+  const DISPLAY_THEMES = [
+    {
+      id: "island",
+      cat: "经典",
+      name: "高定灵动岛",
+      desc: "月光环绕流光切角 · 阳极金属胶囊与底部极细进度丝",
+      colors: ["#141416", "#F5E6C8", "#5C677D"],
+    },
+    {
+      id: "lange",
+      cat: "典藏 01",
+      name: "朗格天文月相表盘",
+      desc: "60 格铁轨刻度 · 真机械扫秒 · 蓝金月相与大日历窗",
+      colors: ["#0D4C3C", "#C69B3C", "#F5EEDF"],
+    },
+    {
+      id: "nixie",
+      cat: "典藏 02",
+      name: "IN-18 真空辉光电子管",
+      desc: "幽灵阴极叠层 · 玻璃熔封高光 · 复古 VFD 功放歌词窗",
+      colors: ["#1A0D06", "#FF8A2B", "#FFE7C2"],
+    },
+    {
+      id: "song",
+      cat: "典藏 03",
+      name: "宋代马远夜山手卷",
+      desc: "五重烟岚叠嶂 · 边角暗夜墨梅 · 石刻朱砂闲章与金波",
+      colors: ["#151A1F", "#9E2A22", "#D8C39A"],
+    },
+    {
+      id: "leica",
+      cat: "典藏 04",
+      name: "徕卡 M11 光学取景器",
+      desc: "0.75px 亮线构图框 · 精密测光标尺 · 徕卡朱红游标针",
+      colors: ["#0A0A0A", "#E1251B", "#BFC1C2"],
+    },
+    {
+      id: "deco",
+      cat: "器物 05",
+      name: "巴黎 1925 黑金座钟",
+      desc: "克莱斯勒阶梯浮雕金翼 · 翡翠冠冕 · 黄金机械慢摆",
+      colors: ["#0B1628", "#E4C06F", "#16986D"],
+    },
+    {
+      id: "solari",
+      cat: "器物 06",
+      name: "Solari 1966 机械翻页钟",
+      desc: "MoMA 馆藏工业设计 · 碳黑叶片铰链 · 3D 重力物理下翻",
+      colors: ["#1A1C20", "#F25C19", "#F4F1EA"],
+    },
+    {
+      id: "opera",
+      cat: "器物 07",
+      name: "歌剧院黑胶发烧沙龙",
+      desc: "勃艮第天鹅绒帷幕 · 常驻 12 寸实体黑胶 · 镀金唱臂落针",
+      colors: ["#4A0D1C", "#D9B36C", "#FAF0E0"],
+    },
+    {
+      id: "mcintosh",
+      cat: "器物 08",
+      name: "麦景图 Hi-Fi 蓝眼功放",
+      desc: "经典湖蓝双指针 VU 表头 · 黑玻翠绿铭文 · 实体铝合金旋钮",
+      colors: ["#0678E8", "#18D86B", "#0A0D12"],
+    },
+  ];
+
   // ---------------- DOM 引用 ----------------
   const adbDot = document.getElementById("adb-dot");
   const adbText = document.getElementById("adb-text");
@@ -20,6 +87,8 @@
   const wsClientsEl = document.getElementById("ws-clients");
   const serverPortEl = document.getElementById("server-port");
   const chkAutostart = document.getElementById("chk-autostart");
+  const themeGridEl = document.getElementById("theme-grid");
+  const themeCurrentLabel = document.getElementById("theme-current-label");
 
   const scannerPanel = document.getElementById("scanner-panel");
   const scannerFilter = document.getElementById("scanner-filter");
@@ -52,6 +121,7 @@
   let apps = [];
   let runningWindows = [];
   let editingId = null;
+  let currentTheme = "island";
   let toastTimer = null;
 
   // ---------------- 工具函数 ----------------
@@ -119,6 +189,10 @@
       wsClientsEl.textContent = String(data.ws_clients ?? 0);
       serverPortEl.textContent = `127.0.0.1:${data.port ?? 8765}`;
       chkAutostart.checked = Boolean(data.autostart);
+      if (data.theme) {
+        currentTheme = data.theme;
+        renderThemeGrid();
+      }
 
       if (adb.connected && adb.reverse_active) {
         adbDot.dataset.state = "online";
@@ -144,6 +218,71 @@
       }
     } catch (err) {
       showToast(`读取状态失败：${err.message}`);
+    }
+  }
+
+  // ---------------- 副屏艺术主题热切换 ----------------
+  function renderThemeGrid() {
+    if (!themeGridEl) return;
+    themeGridEl.innerHTML = "";
+    const activeMeta = DISPLAY_THEMES.find((t) => t.id === currentTheme) || DISPLAY_THEMES[0];
+    if (themeCurrentLabel) {
+      themeCurrentLabel.textContent = `当前：${activeMeta.name}`;
+    }
+
+    for (const item of DISPLAY_THEMES) {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = item.id === currentTheme ? "theme-card is-active" : "theme-card";
+
+      const top = document.createElement("div");
+      top.className = "theme-card-top";
+
+      const cat = document.createElement("span");
+      cat.className = "theme-cat";
+      cat.textContent = item.id === currentTheme ? `${item.cat} · 使用中` : item.cat;
+
+      const dots = document.createElement("span");
+      dots.className = "theme-dots";
+      for (const c of item.colors) {
+        const d = document.createElement("span");
+        d.className = "theme-dot";
+        d.style.background = c;
+        dots.appendChild(d);
+      }
+
+      top.appendChild(cat);
+      top.appendChild(dots);
+
+      const name = document.createElement("div");
+      name.className = "theme-name";
+      name.textContent = item.name;
+
+      const desc = document.createElement("div");
+      desc.className = "theme-desc";
+      desc.textContent = item.desc;
+
+      card.appendChild(top);
+      card.appendChild(name);
+      card.appendChild(desc);
+      card.addEventListener("click", () => selectTheme(item));
+      themeGridEl.appendChild(card);
+    }
+  }
+
+  async function selectTheme(item) {
+    if (item.id === currentTheme) return;
+    try {
+      await api("/api/system/theme", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ theme: item.id }),
+      });
+      currentTheme = item.id;
+      renderThemeGrid();
+      showToast(`已切换副屏主题为「${item.name}」`);
+    } catch (err) {
+      showToast(`切换主题失败：${err.message}`);
     }
   }
 
@@ -636,6 +775,7 @@
   appForm.addEventListener("submit", submitForm);
 
   initSwatches();
+  renderThemeGrid();
   loadStatus();
   loadApps();
 })();
