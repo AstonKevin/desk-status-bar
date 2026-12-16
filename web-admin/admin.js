@@ -10,7 +10,7 @@
     "#FF453A",
   ];
 
-  // 与后端 VALID_THEMES 与副屏 web-display/src/themes.js 严格对齐的 9 套主题目录
+  // 与后端 VALID_THEMES 和副屏 web-display/src/themes.js 对齐的主题目录
   const DISPLAY_THEMES = [
     {
       id: "island",
@@ -74,6 +74,48 @@
       name: "麦景图 Hi-Fi 蓝眼功放",
       desc: "经典湖蓝双指针 VU 表头 · 黑玻翠绿铭文 · 实体铝合金旋钮",
       colors: ["#0678E8", "#18D86B", "#0A0D12"],
+    },
+    {
+      id: "whale",
+      cat: "漫游 01",
+      name: "鲸歌",
+      desc: "潜入一束海光，看座头鲸与鱼群从时钟旁游过",
+      colors: ["#041923", "#168A99", "#ABF2E5"],
+    },
+    {
+      id: "mesa",
+      cat: "漫游 02",
+      name: "赤砂列车",
+      desc: "落日穿过峡谷，一首歌的时间刚好驶过整座桥",
+      colors: ["#381522", "#E45032", "#FFD18B"],
+    },
+    {
+      id: "tape",
+      cat: "漫游 03",
+      name: "磁带 B 面",
+      desc: "把时间印在复古磁带上，播放时双轴同步转动",
+      colors: ["#19191B", "#F1DDA8", "#FF6028"],
+    },
+    {
+      id: "orbit",
+      cat: "漫游 04",
+      name: "环星",
+      desc: "斜穿星环的冰月与纵向时标，听见遥远的行星",
+      colors: ["#120D20", "#BC99E0", "#F9CEAC"],
+    },
+    {
+      id: "rainshop",
+      cat: "漫游 05",
+      name: "雨夜便利店",
+      desc: "像素霓虹点亮店招，听雨落在深夜的街角",
+      colors: ["#101938", "#70F7ED", "#FF8058"],
+    },
+    {
+      id: "airmail",
+      cat: "漫游 06",
+      name: "云端邮航",
+      desc: "飞艇掠过浮岛，红色邮机沿着一首歌的航线飞行",
+      colors: ["#236584", "#E75836", "#FFF3D1"],
     },
   ];
 

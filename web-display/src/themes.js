@@ -1,4 +1,4 @@
-// 9 套高定副屏艺术主题模板生成器（纯矢量零重图，按需仅挂载当前 1 套 DOM，零闲置内存）
+// 副屏艺术主题模板生成器，按需仅挂载当前主题
 
 export const VALID_THEME_IDS = [
   "island",
@@ -10,6 +10,12 @@ export const VALID_THEME_IDS = [
   "solari",
   "opera",
   "mcintosh",
+  "whale",
+  "mesa",
+  "tape",
+  "orbit",
+  "rainshop",
+  "airmail",
 ];
 
 export function normalizeThemeId(raw) {
@@ -135,7 +141,7 @@ const MC_KNOB_TICKS = (() => {
   return out;
 })();
 
-/** 复用的单行歌词 + 纯音乐极简曲名铭牌双态标准容器（无缝适配全部 9 套主题） */
+/** 各主题共用的单行歌词与纯音乐曲名铭牌 */
 function lyricSlotHTML(extraClass = "") {
   return `
     <div class="lyric-slot-shell ${extraClass}" data-lyric-shell>
@@ -437,9 +443,291 @@ function buildLangeDialSVG() {
     </svg>`;
 }
 
+// 近景鱼群与气泡独立于水下远景缓慢移动。
+function whaleScene() {
+  return `<svg viewBox="0 0 800 360" aria-hidden="true">
+    <defs>
+      <path id="shoal" d="M0 0q5-3 11 0l4-2-1 2 1 2-4-2Q5 3 0 0" fill="#86cdd0"/>
+    </defs>
+    <g class="shoal">
+      ${Array.from({length:15},(_,i)=>`<use href="#shoal" opacity=".${i%4+2}" transform="translate(${139+i*9} ${270+i*13%21-i*3}) rotate(-14) scale(${.42+i%4*.17})"/>`).join("")}
+    </g>
+    <g class="bubbles" stroke="#acf8ff" stroke-width=".55" fill="none">
+      <circle cx="290" cy="203" r="2.3"/><circle cx="296" cy="191" r="1"/>
+      <circle cx="284" cy="178" r="1.6"/><circle cx="294" cy="160" r=".8"/>
+      <circle cx="302" cy="211" r=".85"/><circle cx="286" cy="224" r="1.2"/>
+    </g>
+  </svg>`;
+}
+
+// 桥面与进度轨道对齐，拱内保留峡谷和河面的反光。
+function mesaScene() {
+  return `<svg viewBox="0 0 800 360" aria-hidden="true">
+    <defs>
+      <pattern id="arch" width="100" height="128" patternUnits="userSpaceOnUse" x="50" y="246">
+        <path fill="#281525" d="M0 0H100V128H91V52a41 41 0 0 0-82 0V128H0Z"/>
+        <path fill="#89312b" d="M9 128V52A41 41 0 0 1 57 12Q16 14 16 53L18 128Z"/>
+        <path stroke="#5d2530" stroke-width="2" fill="none" d="M4 56a46 46 0 0 1 92 0"/>
+        <path fill="#170f1c" d="M0 2H100V5H0ZM0 53H13V57H0ZM87 53H100V57H87ZM0 59H5V128H0Z"/>
+        <path fill="none" stroke="#b04b2d" d="M0 53H16M0 64H8M4 86H9M0 98H6M0 6H6V46"/>
+        <path stroke="#140e19" stroke-width="3" stroke-dasharray=".7 5.8" fill="none" d="M6 52a44 44 0 0 1 88 0"/>
+      </pattern>
+      <pattern id="ties" width="6" height="5" patternUnits="userSpaceOnUse">
+        <path stroke="#241221" stroke-width="2" d="M0 0V5"/>
+      </pattern>
+    </defs>
+    <path fill="url(#arch)" d="M0 246H800V360H0Z"/>
+    <path fill="#1d1320" d="M0 239H800V241H0ZM0 244H800V249H0Z"/>
+    <path fill="url(#ties)" d="M0 241H800V244H0Z"/>
+    <path stroke="#b6472d" stroke-width=".8" d="M0 245H800"/>
+    <path fill="#281525" d="M0 245l50 2 12 11 5 17 14 8 4 14 13 5 2 9 29 6 7 17 12 2 16 11 7-2 31 15H0M800 246h-53l-8 17-13 4-7 24-10 2-21 25-7-1-12 17-20 6-6 11-36 9h193"/>
+    <path fill="#562033" d="M0 252l50 2 7 9-17-3-12 6 15-8ZM68 282l12 5 4 13 10 6-14-4zM800 251h-49l-8 13 13-9 5 1 2 14 3-13zM720 295l-16 20 4-13z"/>
+    <path fill="#211422" d="M111 316l-17-18 15 10-8-20 13 18-2-24 7 24 12-17-7 21 16-8-15 16zM672 339l-14-15 12 7-2-18 7 14 10-24-4 24 16-6-17 18z"/>
+    <path stroke="#361929" fill="none" stroke-width="1.1" d="M0 197Q79 217 163 195Q272 222 380 193Q497 222 612 194Q706 217 800 193"/>
+    <path stroke="#261522" stroke-width="2.5" d="M163 191V240M380 189V240M612 190V240"/>
+    <path stroke="#261522" stroke-width="1.4" d="M154 195h18m-16 5h14M371 193h18m-16 5h14M603 194h18m-16 5h14"/>
+  </svg>`;
+}
+
+// 车厢和机车整体挂在已有的进度游标上。
+function trainScene() {
+  return `<svg class="streamliner" viewBox="0 0 244 28" aria-hidden="true">
+    <defs>
+      <g id="bogie" fill="#18121e">
+        <rect width="16" height="3" rx="1"/><circle cx="3" cy="3" r="2.8"/><circle cx="13" cy="3" r="2.8"/>
+        <path stroke="#80504a" stroke-width="2" d="M2 3h2m8 0h2"/>
+      </g>
+      <g id="coach">
+        <use href="#bogie" x="4" y="22"/><use href="#bogie" x="60" y="22"/>
+        <rect x="1" y="5" width="79" height="18" rx="2" fill="#ffe4ac" stroke="#261424" stroke-width="1.4"/>
+        <path fill="#392032" d="M1 8V5l6-2h65l8 2v3ZM6 10h68v6H6Z"/>
+        <path stroke="#ffe18f" stroke-width="4" stroke-dasharray="5 3" d="M9 13h63"/>
+        <path fill="#b02a23" d="M1 17h79v4H1Z"/><path stroke="#72302a" d="M5 9v13M75 9v13"/>
+        <path stroke="#cf8764" d="M5 5H76"/>
+      </g>
+    </defs>
+    <path stroke="#160c1b" stroke-width="3" d="M1 22h237"/>
+    <use href="#coach"/><use href="#coach" x="82"/>
+    <use href="#bogie" x="169" y="22"/><use href="#bogie" x="216" y="22"/>
+    <path fill="#a92321" stroke="#22121f" stroke-width="1.5" d="M165 23V6h37l6-4h12l9 10q10 1 12 7v4Z"/>
+    <path fill="#ffdb93" d="M166 7h38l5-4h10l8 10 10 3-21-1-15-4h-35Zm0 8h32l16 3 25 1v2h-26l-16-3h-31Z"/>
+    <path fill="#271623" d="M168 4h29v3h-29Zm40 2h5v6h-5Zm7 0h4l5 6h-9Z"/>
+    <path stroke="#331921" stroke-width="5" stroke-dasharray="2 1" d="M170 11h27"/>
+    <circle cx="237" cy="16.5" r="2.1" fill="#fffbc9"/>
+  </svg>`;
+}
+
+// 外壳、磁带和玻璃分层，转动时只有两枚齿轮需要重绘。
+function cassetteScene() {
+  return `<svg class="cassette" viewBox="0 0 800 360" aria-hidden="true">
+    <defs>
+      <linearGradient id="shell" x2=".32" y2="1">
+        <stop stop-color="#575454"/><stop offset=".3" stop-color="#29292c"/>
+        <stop offset=".78" stop-color="#171719"/><stop offset="1" stop-color="#343333"/>
+      </linearGradient>
+      <linearGradient id="metal" x2=".8" y2=".6">
+        <stop stop-color="#494440"/><stop offset=".22" stop-color="#f9eacb"/>
+        <stop offset=".5" stop-color="#948575"/><stop offset=".78" stop-color="#d9c8ab"/>
+        <stop offset="1" stop-color="#544f49"/>
+      </linearGradient>
+      <linearGradient id="paper" x2=".92" y2=".42">
+        <stop stop-color="#f7ecd0"/><stop offset=".42" stop-color="#e9dabb"/>
+        <stop offset=".73" stop-color="#f1e6ce"/><stop offset="1" stop-color="#dbcaab"/>
+      </linearGradient>
+      <linearGradient id="glass" x2=".3" y2="1">
+        <stop stop-color="#ffefd8" stop-opacity=".3"/><stop offset=".47" stop-color="#ffe9c9" stop-opacity=".04"/>
+        <stop offset=".48" stop-color="#120f0f" stop-opacity=".05"/><stop offset="1" stop-color="#030205" stop-opacity=".35"/>
+      </linearGradient>
+      <radialGradient id="winding">
+        <stop stop-color="#120f11"/><stop offset=".56" stop-color="#211817"/>
+        <stop offset=".96" stop-color="#372321"/><stop offset="1" stop-color="#100e0e"/>
+      </radialGradient>
+      <pattern id="ribs" width="4" height="3" patternUnits="userSpaceOnUse">
+        <path stroke="#ffffff1a" d="M0 .5h4"/><path stroke="#0008" d="M0 1.5h4"/>
+      </pattern>
+      <g id="screw">
+        <circle r="7" fill="#0b0b0c" stroke="#5b5855"/>
+        <circle r="5" fill="url(#metal)"/>
+        <path stroke="#292423" stroke-width="1.8" d="M-3.5 0h7M0-3.5v7"/>
+      </g>
+      <g id="hole">
+        <circle r="11" fill="#0b0a0c" stroke="#53504c"/>
+        <path d="M-8 0a8 8 0 0 1 16 0" fill="none" stroke="#000" stroke-width="3"/>
+        <path d="M-7 4a8 8 0 0 0 14 0" fill="none" stroke="#6d6557"/>
+      </g>
+      <g id="reel">
+        <circle r="39" fill="#151215" stroke="#502e25" stroke-width="3"/>
+        <circle r="35" fill="url(#metal)" stroke="#a5907f"/>
+        <circle r="31" fill="#1b1819" stroke="#141212" stroke-width="2"/>
+        <circle r="22" fill="#090809" stroke="#ddd0b7" stroke-width="4"/>
+        <circle r="27" stroke="#ac9e89" stroke-dasharray="4 24.27" stroke-dashoffset="16" fill="none" stroke-width="2.5"/>
+        ${Array.from({length:6}, (_,i)=>`<path transform="rotate(${i*60})" fill="#ece1c5" d="M-3-31h6l1 14-2 2h-4l-2-2zM-1-30l1 6 1-6Z" fill-rule="evenodd"/>`).join("")}
+      </g>
+      <clipPath id="window"><rect x="193" y="128" width="414" height="94" rx="47"/></clipPath>
+    </defs>
+    <rect x="62" y="12" width="676" height="336" rx="21" fill="#09090a" stroke="#514d48" stroke-width="2"/>
+    <rect x="65" y="14" width="670" height="328" rx="18" fill="url(#shell)" stroke="#77716b"/>
+    <rect x="71" y="21" width="658" height="315" rx="13" fill="url(#ribs)" stroke="#161619" stroke-width="2"/>
+    <use href="#screw" transform="translate(83 33) rotate(24)"/><use href="#screw" transform="translate(717 33) rotate(55)"/>
+    <use href="#screw" transform="translate(83 323) rotate(70)"/><use href="#screw" transform="translate(717 323) rotate(19)"/>
+    <rect x="97" y="31" width="606" height="235" rx="14" fill="#0a0a0b" stroke="#565452"/>
+    <rect x="101" y="35" width="598" height="227" rx="11" fill="url(#paper)" stroke="#998b76"/>
+    <path fill="#f5a51b" d="M101 130H699V215H101Z"/>
+    <path fill="#f76c24" d="M101 149H699V215H101Z"/>
+    <path fill="#dc3c25" d="M101 168H699V215H101Z"/>
+    <path fill="#9e2527" d="M101 187H699V215H101Z"/>
+    <path fill="#222124" d="M101 206H699V251Q699 262 688 262H112Q101 262 101 251Z"/>
+    <path stroke="#6b564b" d="M194 51H592M194 115H592"/>
+    <rect x="122" y="51" width="54" height="54" rx="5" fill="#222124"/>
+    <g font-family="Arial,sans-serif" font-weight="900" fill="#222124">
+      <text x="135" y="93" fill="#f2e4c6" font-size="42">B</text>
+      <text x="125" y="119" font-size="10" letter-spacing="6">SIDE</text>
+      <text x="604" y="96" font-size="34" font-style="italic" letter-spacing="-2">C-90</text>
+      <path fill="#c93723" d="M608 51h72v5h-72zm0 7h72v2h-72z"/>
+      <text x="610" y="114" font-size="10" letter-spacing="1.3">NORMAL</text>
+      <g fill="#f2dfbf" font-size="10" letter-spacing="1.6">
+        <text x="123" y="247">STEREO</text><text x="573" y="247">TYPE I · 120μs</text>
+        <path d="M122 226h53v3h-53zM625 226h52v3h-52z"/>
+      </g>
+    </g>
+    <rect x="187" y="122" width="426" height="106" rx="53" fill="#151315" stroke="url(#metal)" stroke-width="2"/>
+    <g clip-path="url(#window)">
+      <rect x="193" y="128" width="414" height="94" fill="#776859"/>
+      ${[245,555].map((x,i)=>`<g transform="translate(${x} 175)">
+        <circle r="${i ? 113 : 144}" fill="url(#winding)"/>
+        <g fill="none" stroke="#e8b180" stroke-width=".55" opacity=".16">
+          ${Array.from({length:i?23:33},(_,n)=>`<circle r="${44+n*3}"/>`).join("")}
+        </g>
+        <g class="hub"><use href="#reel"/></g>
+      </g>`).join("")}
+      <rect x="193" y="128" width="414" height="94" fill="url(#glass)"/>
+      <path fill="#fff" opacity=".045" d="M320 127h61l-52 96h-61zm70 0h12l-52 96h-12zM553 127h19l-52 96h-19z"/>
+      <path stroke="#f0e6ce" stroke-width="1.2" d="${Array.from({length:21},(_,i)=>`M${310+i*9} 171v${i%5?8:17}`).join("")}"/>
+      <g fill="#ffebc8" text-anchor="middle" font-size="10" font-family="monospace">
+        <text x="310" y="163">0</text><text x="400" y="163">50</text><text x="490" y="163">100</text>
+      </g>
+    </g>
+    <rect x="193" y="128" width="414" height="94" rx="47" fill="none" stroke="#08080ac9" stroke-width="3"/>
+    <path stroke="#d0bca3" opacity=".58" d="M242 225H558"/>
+    <path fill="#131315" stroke="#08080a" stroke-width="3" d="M164 341l23-66h426l23 66Z"/>
+    <path fill="url(#shell)" stroke="#64605a" stroke-width="1.5" d="M167 341l22-64h422l22 64Z"/>
+    <path fill="url(#ribs)" d="M191 287H609L625 337H175Z"/>
+    <use href="#hole" x="248" y="317"/><use href="#hole" x="552" y="317"/>
+    <use href="#screw" x="400" y="293"/>
+    <path d="M300 309h28v16h-28zM472 309h28v16h-28z" stroke="#615e59" fill="#0c0c0d"/>
+    <path d="M186 333H614" stroke="#67635f" opacity=".5"/>
+  </svg>`;
+}
+
+// 像素店招与路面水花分层，雨幕移动一个完整图案周期。
+function rainshopScene() {
+  return `<svg viewBox="0 0 800 360" aria-hidden="true">
+    <defs>
+      <pattern id="drizzle" patternUnits="userSpaceOnUse" width="233" height="149">
+        <path stroke="#d5edff" stroke-width=".7" d="M6 14v8m17 63v9m14-55v15m25 51v6m11-90v11m13 104v6m12-68v7m11-48v13m15 41v14m24-39v8m18-58v14m9 96v12m14-74v8m14-24v14m17 52v15"/>
+      </pattern>
+    </defs>
+    <g class="neon-icons" shape-rendering="crispEdges">
+      <g transform="translate(208 65) scale(2)">
+        <path class="steam" fill="none" stroke="#a0fff8" d="M5 5V3h1V1M9 5V2h1V0M13 5V3h1V1"/>
+        <path fill="#ff8d6b" d="M2 7h15v2h4v6h-2v2h-4v2H5v-2H3v-3H2Z"/>
+        <path fill="#190f32" d="M16 11h3v3h-3Z"/>
+        <path fill="#fff2bc" d="M2 7h15v2H2Zm2 3h2v5H4Z"/>
+        <path fill="#91fff5" d="M0 20h19v1h-2v1H2v-1H0Z"/>
+      </g>
+      <g transform="translate(548 64) scale(2)">
+        <path fill="#ffce79" d="M12 1h3v2h-3v2h-2v7h2v2h2v2h7v2h-2v2h-3v1H8v-1H5v-2H3v-3H2V8h1V6h2V4h3V2h4Z"/>
+        <path fill="#fff6b8" d="M8 4h2v1H8v2H6v3H5v5H4V8h1V6h1V5h2Z"/>
+        <path class="shop-star" fill="#9ffff4" d="M18 4h1v3h3v1h-3v3h-1V8h-3V7h3ZM0 1h1v1h1v1H1v1H0V3h-1V2h1Z"/>
+      </g>
+    </g>
+    <path class="drizzle" fill="url(#drizzle)" opacity=".27" d="M0-149H800V360H0Z"/>
+    <g class="puddles" stroke="#c9f6ff" fill="none" stroke-width=".85">
+      <ellipse cx="78" cy="323" rx="26" ry="3.4"/><ellipse cx="608" cy="304" rx="18" ry="2.6"/>
+      <ellipse cx="735" cy="341" rx="28" ry="3.8"/><ellipse cx="298" cy="333" rx="20" ry="2.5"/>
+    </g>
+  </svg>`;
+}
+
+// 邮戳中间留出时分，翼形信封与飞艇上的徽记呼应。
+function airmailScene() {
+  return `<svg viewBox="0 0 800 360" aria-hidden="true">
+    <path class="brass-glint" fill="#ffffe3" d="M308 67l1.6 7.4L317 76l-7.4 1.6L308 85l-1.6-7.4L299 76l7.4-1.6Z"/>
+    <circle class="beacon" cx="739.5" cy="190" r="2.7" fill="#fffbd0"/>
+    <g fill="none" stroke="#164663" transform="translate(158 126)">
+      <path stroke-width="2.8" d="M-88-44a98 98 0 0 1 176 0M-88 44a98 98 0 0 0 176 0"/>
+      <path stroke-width="1" d="M-81-44a92 92 0 0 1 162 0M-81 44a92 92 0 0 0 162 0"/>
+      <path stroke-width="3" stroke-dasharray="1.4 5.66" d="M-74-44a86 86 0 0 1 148 0M-74 44a86 86 0 0 0 148 0"/>
+      <path stroke-width="1.6" d="M-123-39H123M-123 39H123"/>
+      <path stroke-width="2.5" d="M-123-35H123M-123 35H123"/>
+      <g transform="translate(0 -59)" stroke-width="1.6" stroke-linejoin="round">
+        <path fill="#fff4ce" d="M-16-10h32v21h-32z"/>
+        <path d="M-16-10 0 2 16-10M-16 11-4-1M16 11 4-1"/>
+        <circle cy="1" r="3.6" fill="#df4f2c" stroke="#b3381e"/>
+        <path stroke-width="2.4" d="M-44-8h24m-19 5h19m-14 5h14m-9 5h9M44-8H20m19 5H20m14 5H20m9 5h-9"/>
+      </g>
+      <path stroke-width="2" d="M-49 57h25m48 0h25M-43 62h19m48 0h19"/>
+      <path stroke-width="1.6" stroke-linecap="round" opacity=".68" d="M80 53q14-9 29 0t30 0t30 0M77 60q14-9 29 0t30 0t30 0M74 67q14-9 29 0t30 0t30 0"/>
+    </g>
+  </svg>`;
+}
+
+function mailPlane() {
+  return `<svg class="mail-plane" viewBox="0 0 56 28" aria-hidden="true">
+    <g stroke="#263e50" stroke-linejoin="round">
+      <path d="M28 18l5 6 4-6M25 6l6 11 8-11M22 6l4 10" fill="none" stroke-width="1.5"/>
+      <circle cx="33" cy="24" r="2.6" fill="#1a334a"/>
+      <path fill="#fff1c4" d="M26 12q3-6 6 0Z"/>
+      <path fill="#df3e27" d="M3 7h5l6 7 24-4q11-1 11 6t-18 5L6 17Z"/>
+      <path stroke="#ffdfa8" stroke-width="2" d="M8 15h30"/>
+      <path fill="#f66c37" d="M16 4q0-2 4-2h23q3 0 4 4H16Zm1 14h25l-2 3H21Z"/>
+      <path fill="#1c4a60" d="M43 11h5v9h-5z"/>
+      <path class="propeller" stroke-width="2.2" stroke-linecap="round" d="M50 5v20"/>
+      <circle cx="51" cy="15" r="2" fill="#f7ac43"/>
+    </g>
+  </svg>`;
+}
+
+function panorama(id) {
+  if (id === "whale") return whaleScene();
+  if (id === "mesa") return mesaScene();
+  if (id === "tape") return cassetteScene();
+  if (id === "rainshop") return rainshopScene();
+  if (id === "airmail") return airmailScene();
+  return `<div class="starlight" aria-hidden="true"><i></i><i></i><i></i></div>`;
+}
+
+function voyageTheme(id) {
+  return `<main class="screen theme-${id} voyage no-dock" data-theme="${id}" data-music="false">
+    <div class="scene">
+      ${panorama(id)}
+      <time class="voyage-clock" aria-label="当前时间">
+        <span data-clock-hh></span><i>:</i><span data-clock-mm></span>
+        <small><span data-clock-s0></span><span data-clock-s1></span></small>
+      </time>
+      <div class="g-rail" data-track-progress>
+        <div class="g-rail-fill" data-progress-fill></div>
+        <div class="g-cursor-carrier" data-progress-carrier>
+          ${id === "mesa" ? trainScene() : id === "airmail" ? mailPlane() : ""}
+        </div>
+      </div>
+      <section class="voyage-music" data-lyric-stage>${lyricSlotHTML()}</section>
+      ${dockHTML()}
+      <aside class="theme-alert" data-alert-box aria-hidden="true">
+        <img class="t-alert-icon" data-alert-icon alt=""/>
+        <div class="t-alert-title" data-alert-title></div>
+        <div class="t-alert-sub" data-alert-subtitle>新提醒 · 等待查看</div>
+        <span class="t-alert-time" data-alert-time></span>
+      </aside>
+    </div>
+  </main>`;
+}
+
 /** 按主题 ID 返回该主题完整的自包含 HTML 骨架 */
 export function buildThemeMarkup(themeId) {
   const id = normalizeThemeId(themeId);
+
+  if (["whale", "mesa", "tape", "orbit", "rainshop", "airmail"].includes(id)) return voyageTheme(id);
 
   // 0. 经典高定灵动岛（保留完整弹簧灵动岛与月光环绕流光切角，平滑无跳变过渡）
   if (id === "island") {

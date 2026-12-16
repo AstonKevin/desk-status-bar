@@ -11,6 +11,7 @@ pub const DEFAULT_THEME: &str = "island";
 /// 合法副屏主题 ID 白名单（与 web-display/src/themes.js 保持一致）
 pub const VALID_THEMES: &[&str] = &[
     "island", "lange", "nixie", "song", "leica", "deco", "solari", "opera", "mcintosh",
+    "whale", "mesa", "tape", "orbit", "rainshop", "airmail",
 ];
 
 pub fn is_valid_theme(id: &str) -> bool {

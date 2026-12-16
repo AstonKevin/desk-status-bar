@@ -11,18 +11,19 @@
   --bg-canvas: #000000;
   --surface-island: #141416;
   --surface-elevated: #1c1c1f;
-  --border-hairline: rgba(255, 255, 255, 0.08);
-  --border-highlight: rgba(255, 255, 255, 0.14);
+  --border-hairline: #ffffff14;
+  --border-highlight: #ffffff24;
   --text-primary: #f5f5f7;
-  --text-secondary: rgba(245, 245, 247, 0.56);
-  --text-tertiary: rgba(245, 245, 247, 0.32);
-  --lyric-upcoming: #5c677d;
+  --text-secondary: #f5f5f78f;
+  --text-tertiary: #abb4c3;
+  --lyric-upcoming: #8996ab;
   --lyric-sung: #f5e6c8;
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
     "PingFang SC", "MiSans", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif;
   --font-clock: "ClockSerif", "Bodoni 72", "Didot", "Times New Roman", Georgia, serif;
   --font-lyric: "Times New Roman", Times, "Noto Serif CJK SC", "Songti SC", "STSong",
     "SimSun", Georgia, serif;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 * {
@@ -58,7 +59,7 @@ body {
   isolation: isolate;
   width: 100vw;
   height: 100vh;
-  padding: 2.75rem 4.5rem 2.5rem;
+  padding: 1.65rem 3.25rem 2rem;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -67,41 +68,50 @@ body {
   overflow: hidden;
 }
 
-/* 舞台环境氛围光池：纯径向渐变（零 filter: blur，无离屏纹理内存占用） */
+/* 月蚀光圈随时钟收拢，给歌词和通知留出空间 */
 .ambient-stage {
   position: absolute;
   inset: 0;
+  background: radial-gradient(ellipse 48% 55%, #152030, transparent);
   pointer-events: none;
-  z-index: 0;
-  opacity: 0;
+}
+
+.island-stage {
   background:
-    radial-gradient(
-      46% 54% at 50% 16%,
-      rgba(245, 230, 200, 0.11) 0%,
-      rgba(245, 230, 200, 0.03) 44%,
-      transparent 74%
-    ),
-    radial-gradient(
-      62% 64% at 50% 48%,
-      rgba(88, 118, 174, 0.12) 0%,
-      rgba(44, 62, 102, 0.035) 48%,
-      transparent 78%
-    );
-  transition: opacity 0.9s ease;
+    linear-gradient(90deg, transparent, #bfcee561 36% 64%, transparent) center / 42rem 1px no-repeat,
+    radial-gradient(ellipse 48% 12%, #7999ba30, transparent);
 }
 
-.screen[data-music="true"] .ambient-stage {
-  animation: ambientBreath 7.2s ease-in-out infinite;
+.island-stage::before,
+.island-stage::after {
+  content: "";
+  position: absolute;
+  width: 18rem;
+  height: 18rem;
+  border-radius: 50%;
+  pointer-events: none;
+  transition: transform .7s var(--ease), opacity .5s;
 }
 
-@keyframes ambientBreath {
-  0%,
-  100% {
-    opacity: 0.62;
-  }
-  50% {
-    opacity: 1;
-  }
+.island-stage::before {
+  background: radial-gradient(circle at 50% 68%, #020306 55%, #101823 79%, #4e5c6f);
+  box-shadow:
+    inset 0 .12rem .1rem -.06rem #fff8db,
+    inset 0 -.08rem .16rem -.06rem #b6d6ff,
+    0 -.55rem 2.2rem -.45rem #f9dba561,
+    0 .8rem 3rem -.6rem #649de666;
+}
+
+.island-stage::after {
+  width: 20rem;
+  height: 20rem;
+  background: repeating-conic-gradient(#dfe8fa80 0 .25deg, transparent .3deg 6deg);
+  -webkit-mask-image: radial-gradient(closest-side, transparent 96%, black 97%);
+}
+
+.theme-island:not(.no-lyrics.no-dock) .island-stage::before,
+.theme-island:not(.no-lyrics.no-dock) .island-stage::after {
+  transform: scale(.5);
 }
 
 /* 未播放音乐时平滑让出顶部呼吸感，无 display:none 瞬移硬跳 */
@@ -112,10 +122,10 @@ body {
 
 .screen.theme-island .lyric-stage {
   transition:
-    flex-grow 0.6s cubic-bezier(0.22, 1, 0.36, 1),
-    max-height 0.6s cubic-bezier(0.22, 1, 0.36, 1),
+    flex-grow 0.6s var(--ease),
+    max-height 0.6s var(--ease),
     opacity 0.45s ease,
-    transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+    transform 0.52s var(--ease);
   max-height: 24rem;
   opacity: 1;
   transform: translateY(0);
@@ -131,14 +141,14 @@ body {
 }
 
 .screen.theme-island.no-lyrics:not(.no-dock) .dock-stage {
-  margin-top: 4.5rem;
+  margin-top: 2.1rem;
 }
 
 .screen.theme-island .dock-stage {
   transition:
-    max-height 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+    max-height 0.55s var(--ease),
     opacity 0.45s ease,
-    margin-top 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+    margin-top 0.55s var(--ease);
 }
 
 /* ---------------- 1. 顶部灵动岛胶囊 ---------------- */
@@ -159,128 +169,63 @@ body {
   width: 17.5rem;
   height: 5.5rem;
   border-radius: 2.75rem;
-  /* 外层充当 2px 精密边槽底色，内部 island-clip 缩进 2px 露出一圈金属/流光切角 */
-  background: rgba(255, 255, 255, 0.1);
-  box-shadow: 0 0.875rem 2.5rem rgba(0, 0, 0, 0.82);
-  will-change: width, height, border-radius, transform;
-  transition: background-color 0.32s ease;
+  background: linear-gradient(165deg, #f9e8c6, #454b54 28%, #181d28 62%, #9eabbf);
+  box-shadow: 0 .8rem 1.6rem #000b;
+  z-index: 1;
 }
 
-/* 听歌专属 1：外层暖香槟 + 月银呼吸光晕（仅动画 opacity，纯 GPU 合成） */
-.island-aura {
-  position: absolute;
-  inset: -1px;
-  border-radius: inherit;
-  pointer-events: none;
-  opacity: 0;
-  box-shadow:
-    0 0 1.75rem rgba(245, 230, 200, 0.28),
-    0 0 4.25rem rgba(132, 162, 218, 0.18);
-  transition: opacity 0.7s ease;
-}
-
-.island-pill[data-music="true"][data-expanded="false"] .island-aura {
-  will-change: opacity;
-  animation: auraBreath 4.4s ease-in-out infinite;
-}
-
-@keyframes auraBreath {
-  0%,
-  100% {
-    opacity: 0.32;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
-/* 听歌专属 2：方案 A 精密环绕流光切角（仅旋转轻量 conic 盘，非播放态完全停机零消耗） */
-.island-rim {
+.island-aura,
+.island-rim,
+.island-clip,
+.island-glow,
+.island-rim-beam {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  overflow: hidden;
   pointer-events: none;
+}
+
+.island-aura {
   opacity: 0;
-  transition: opacity 0.65s ease;
+  box-shadow: 0 0 2rem #a7caff42;
+}
+
+.island-pill[data-music=true][data-expanded=false] .island-aura {
+  animation: slowThemeBreath 5s ease-in-out infinite;
+}
+
+.island-rim {
+  overflow: hidden;
+  transition: opacity .35s;
 }
 
 .island-rim-beam {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 24rem;
-  height: 24rem;
-  margin-left: -12rem;
-  margin-top: -12rem;
-  background: conic-gradient(
-    from 0deg,
-    transparent 0deg,
-    transparent 16deg,
-    rgba(164, 188, 226, 0.44) 56deg,
-    rgba(245, 230, 200, 0.96) 94deg,
-    #fffdf7 110deg,
-    rgba(245, 230, 200, 0.42) 130deg,
-    transparent 164deg,
-    transparent 214deg,
-    rgba(245, 230, 200, 0.34) 268deg,
-    rgba(164, 188, 226, 0.16) 294deg,
-    transparent 332deg,
-    transparent 360deg
-  );
-  transform: rotate(0deg);
+  background: linear-gradient(105deg, transparent 8%, #fff4d9 30%, transparent 42%);
 }
 
-.island-pill[data-music="true"][data-expanded="false"] .island-rim {
-  opacity: 1;
-}
-
-.island-pill[data-music="true"][data-expanded="false"] .island-rim-beam {
-  will-change: transform;
-  animation: rimOrbit 7.5s linear infinite;
-}
-
-@keyframes rimOrbit {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-/* 阳极氧化金属微光泽表面（内缩 2px 精确露出外缘流光切角） */
 .island-clip {
-  position: absolute;
-  inset: 2px;
-  border-radius: inherit;
+  inset: .09rem;
   overflow: hidden;
-  background: linear-gradient(155deg, #222227 0%, #151518 48%, #0e0e11 100%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 250, 240, 0.16),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.6);
-  transition: background 0.32s ease;
+  background: linear-gradient(165deg, #242830, #0b0e13 48%, #171b24);
+  box-shadow: inset 0 0 0 .22rem #0a0c0f, inset 0 0 0 .27rem #ffffff21;
 }
 
-.island-pill[data-expanded="true"] {
-  background: var(--island-border, rgba(255, 255, 255, 0.24));
+.island-pill[data-expanded=true] {
+  background: var(--island-border);
 }
 
-.island-pill[data-expanded="true"] .island-clip {
-  background: linear-gradient(155deg, #26262c 0%, #1a1a1e 52%, #131317 100%);
+.island-stage:has([data-expanded=true])::before,
+.island-stage:has([data-expanded=true])::after {
+  opacity: 0;
+}
+
+.island-pill[data-expanded=true] .island-rim {
+  opacity: 0;
 }
 
 .island-glow {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
   opacity: 0;
-  background: radial-gradient(
-    70% 130% at 14% 50%,
-    var(--island-glow, rgba(255, 255, 255, 0.14)) 0%,
-    transparent 74%
-  );
+  background: radial-gradient(70% 130% at 14% 50%, var(--island-glow,transparent), transparent);
 }
 
 /* 静默态：等宽数字简洁时间 */
@@ -290,7 +235,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0 2rem;
+  padding: 0 1rem;
   will-change: opacity, transform;
 }
 
@@ -304,22 +249,16 @@ body {
 }
 
 .clock-hm {
-  font-size: 3.25rem;
-  font-weight: 400;
-  letter-spacing: 0.04em;
-  /* 铂金月白微渐变表盘立体感（纯静态文字裁切，零离屏模糊内存开销） */
-  background: linear-gradient(180deg, #fffdf8 0%, #f3ece0 55%, #cfc9be 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  font-size: 3.65rem;
+  letter-spacing: .04em;
+  color: #fff6e6;
 }
 
 .clock-colon {
-  font-size: 2.75rem;
-  font-weight: 400;
-  margin: 0 0.12rem;
-  color: rgba(245, 230, 200, 0.86);
-  transform: translateY(-0.18rem);
+  font-size: 2.55rem;
+  margin: 0 .18rem;
+  color: #efc487;
+  transform: translateY(-.38rem);
   animation: colonPulse 2s ease-in-out infinite;
 }
 
@@ -338,7 +277,7 @@ body {
   font-weight: 400;
   letter-spacing: 0.04em;
   margin-left: 0.25rem;
-  color: rgba(245, 245, 247, 0.36);
+  color: #a4afbf;
 }
 
 /* 展开态：应用图标 + 提醒信息 + 低调时间 */
@@ -358,8 +297,8 @@ body {
   width: 3.5rem;
   height: 3.5rem;
   border-radius: 1rem;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #ffffff0a;
+  border: 1px solid #ffffff14;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -467,10 +406,10 @@ body {
   display: inline-block;
   margin: 0;
   font-family: var(--font-lyric);
-  font-size: 2.75rem;
+  font-size: 2.42rem;
   font-weight: 400;
   line-height: 1.32;
-  letter-spacing: 0.03em;
+  letter-spacing: .075em;
   white-space: nowrap;
   will-change: transform;
 }
@@ -487,8 +426,8 @@ body {
   inset: 0;
   color: var(--lyric-sung);
   text-shadow:
-    0 0 1.125rem rgba(245, 230, 200, 0.34),
-    0 0 0.25rem rgba(255, 248, 232, 0.22);
+    0 0 1.125rem #f5e6c857,
+    0 0 0.25rem #fff8e838;
   -webkit-mask-image: linear-gradient(
     90deg,
     #000 0%,
@@ -536,7 +475,7 @@ body {
   justify-content: center;
   flex-shrink: 0;
   transition:
-    max-height 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+    max-height 0.55s var(--ease),
     opacity 0.45s ease;
 }
 
@@ -555,17 +494,17 @@ body {
 }
 
 .dock-item {
-  width: 4.25rem;
-  margin: 0 0.875rem;
+  width: 3.25rem;
+  margin: 0 .65rem;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.625rem;
+  gap: .42rem;
   flex-shrink: 0;
   will-change: transform, opacity;
   transition:
-    width 0.42s cubic-bezier(0.22, 1, 0.36, 1),
-    margin 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+    width 0.42s var(--ease),
+    margin 0.42s var(--ease);
 }
 
 /* 多图标熄灭其中之一时，尾声平滑收拢宽度，其余图标柔和居中不瞬移 */
@@ -576,14 +515,13 @@ body {
 }
 
 .dock-slot {
-  width: 4.25rem;
-  height: 4.25rem;
-  border-radius: 1.25rem;
-  background: var(--surface-island);
-  border: 1px solid var(--app-border, rgba(255, 255, 255, 0.24));
+  width: 3.25rem;
+  height: 3.25rem;
+  border-radius: 1rem;
+  background: linear-gradient(#ffffff0c, transparent), var(--surface-island);
+  border: 1px solid var(--app-border, #ffffff3d);
   box-shadow:
-    inset 0 1px 0 var(--border-highlight),
-    0 0 1.5rem var(--app-glow, rgba(255, 255, 255, 0.12));
+    inset 0 1px var(--border-highlight), 0 .25rem .9rem -.2rem var(--app-glow);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -594,8 +532,8 @@ body {
 }
 
 .dock-icon {
-  width: 2.5rem;
-  height: 2.5rem;
+  width: 2rem;
+  height: 2rem;
   border-radius: 0.625rem;
   object-fit: contain;
   display: block;
@@ -624,9 +562,9 @@ body {
 }
 
 .dock-item.is-extinguishing .dock-slot {
-  border-color: rgba(255, 255, 255, 0.05);
+  border-color: #ffffff0d;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.03),
+    inset 0 1px 0 #ffffff08,
     0 0 0 transparent;
   background-color: #0b0b0d;
 }
@@ -643,11 +581,11 @@ body {
   left: 50%;
   bottom: 0.875rem;
   transform: translateX(-50%);
-  width: 40rem;
+  width: 28rem;
   max-width: 72vw;
-  height: 2px;
+  height: .12rem;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
+  background: #ffffff14;
   overflow: hidden;
   opacity: 0;
   pointer-events: none;
@@ -665,8 +603,8 @@ body {
   border-radius: inherit;
   background: linear-gradient(
     90deg,
-    rgba(136, 162, 206, 0.58) 0%,
-    rgba(245, 230, 200, 0.94) 86%,
+    #88a2ce94 0%,
+    #f5e6c8f0 86%,
     #fffaf0 100%
   );
   transform-origin: left center;
