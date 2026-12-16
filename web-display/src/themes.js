@@ -135,14 +135,20 @@ const MC_KNOB_TICKS = (() => {
   return out;
 })();
 
-/** 复用的单行歌词标准容器（支持全 9 套主题的柔光羽化扫亮与超长句滚屏） */
+/** 复用的单行歌词 + 纯音乐极简曲名铭牌双态标准容器（无缝适配全部 9 套主题） */
 function lyricSlotHTML(extraClass = "") {
   return `
-    <div class="lyric-line-wrap ${extraClass}" data-lyric-wrap>
-      <p class="lyric-line" data-lyric-line>
-        <span class="lyric-base" data-lyric-base></span>
-        <span class="lyric-fill" data-lyric-fill aria-hidden="true"></span>
-      </p>
+    <div class="lyric-slot-shell ${extraClass}" data-lyric-shell>
+      <div class="lyric-line-wrap ${extraClass}" data-lyric-wrap>
+        <p class="lyric-line" data-lyric-line>
+          <span class="lyric-base" data-lyric-base></span>
+          <span class="lyric-fill" data-lyric-fill aria-hidden="true"></span>
+        </p>
+      </div>
+      <div class="instrumental-plaque ${extraClass}" data-instrumental-plaque aria-hidden="true">
+        <div class="instrumental-title" data-instrumental-title></div>
+        <div class="instrumental-artist" data-instrumental-artist></div>
+      </div>
     </div>`;
 }
 
@@ -571,7 +577,7 @@ export function buildThemeMarkup(themeId) {
             </div>
             <div class="vfd-window">
               <div class="vfd-head">
-                <span>VFD · LINE MONITOR</span>
+                <span data-vfd-label>VFD · LINE MONITOR</span>
                 <span class="vfd-time" data-track-time>00:00</span>
               </div>
               ${lyricSlotHTML("is-left-stage")}
@@ -902,7 +908,7 @@ export function buildThemeMarkup(themeId) {
 
           <div class="sf-lyric-plate">
             <div class="sf-plate-head">
-              <span>TRACK · LYRIC FLAP</span>
+              <span data-sf-plate-label>TRACK · LYRIC FLAP</span>
               <span class="sf-plate-tag">CIFRA 3</span>
             </div>
             ${lyricSlotHTML()}

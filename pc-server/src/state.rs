@@ -22,6 +22,8 @@ pub struct DisplayApp {
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct LyricState {
     pub playing: bool,
+    /// 当前是否处于纯音乐（无同步歌词）或长前奏无词态，用于展示极简曲名铭牌
+    pub instrumental: bool,
     pub line: String,
     pub title: String,
     pub artist: String,
@@ -42,6 +44,7 @@ pub struct LyricState {
 impl LyricState {
     fn same_synced_state(&self, other: &Self) -> bool {
         self.playing == other.playing
+            && self.instrumental == other.instrumental
             && self.line == other.line
             && self.title == other.title
             && self.artist == other.artist
@@ -102,6 +105,7 @@ pub enum WsMessage {
     },
     LyricUpdate {
         playing: bool,
+        instrumental: bool,
         line: String,
         title: String,
         artist: String,
@@ -299,6 +303,7 @@ impl AppState {
         }
         let msg = WsMessage::LyricUpdate {
             playing: next.playing,
+            instrumental: next.instrumental,
             line: next.line,
             title: next.title,
             artist: next.artist,

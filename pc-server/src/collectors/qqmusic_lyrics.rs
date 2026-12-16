@@ -30,6 +30,8 @@ pub fn start(_state: Arc<AppState>, _rt: Handle) {}
 fn parse_lrc(raw: &str) -> Vec<LyricLine> {
     let mut offset_ms: i64 = 0;
     let mut entries: Vec<LyricLine> = Vec::new();
+    // 日文歌词保留原汉字字形，其余统一转为简体中文
+    let convert_to_simplified = !is_japanese_lyrics(raw);
 
     for raw_line in raw.lines() {
         let line = raw_line.trim().trim_start_matches('\u{feff}');
@@ -70,12 +72,17 @@ fn parse_lrc(raw: &str) -> Vec<LyricLine> {
         if text.is_empty() {
             continue;
         }
+        let normalized_text = if convert_to_simplified {
+            to_simplified_chinese(text)
+        } else {
+            text.to_string()
+        };
 
         for ts in timestamps {
             let adjusted = (ts as i64 - offset_ms).max(0) as u64;
             entries.push(LyricLine {
                 time_ms: adjusted,
-                text: text.to_string(),
+                text: normalized_text.clone(),
             });
         }
     }
@@ -84,6 +91,74 @@ fn parse_lrc(raw: &str) -> Vec<LyricLine> {
     // 同一时间戳若含双语翻译多行，保留第一条主歌词确保单行清晰不跳闪
     entries.dedup_by_key(|item| item.time_ms);
     entries
+}
+
+/// 判断整首歌词是否为日文歌（含至少 5 个平假名/片假名时保留日文汉字原形）
+fn is_japanese_lyrics(raw: &str) -> bool {
+    let mut kana_count = 0usize;
+    for ch in raw.chars() {
+        if matches!(ch, '\u{3040}'..='\u{30FF}') {
+            kana_count += 1;
+            if kana_count >= 5 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// 调用 Windows 原生 LCMapStringEx 将繁体中文转为简体中文（零额外词库与体积增量）
+#[cfg(windows)]
+fn to_simplified_chinese(text: &str) -> String {
+    use windows::core::w;
+    use windows::Win32::Foundation::LPARAM;
+    use windows::Win32::Globalization::{LCMapStringEx, LCMAP_SIMPLIFIED_CHINESE};
+
+    if text.is_ascii() {
+        return text.to_string();
+    }
+
+    let src: Vec<u16> = text.encode_utf16().collect();
+    if src.is_empty() {
+        return String::new();
+    }
+
+    unsafe {
+        let needed = LCMapStringEx(
+            w!("zh-CN"),
+            LCMAP_SIMPLIFIED_CHINESE,
+            &src,
+            None,
+            None,
+            None,
+            LPARAM(0),
+        );
+        if needed <= 0 {
+            return text.to_string();
+        }
+
+        let mut dst = vec![0u16; needed as usize];
+        let written = LCMapStringEx(
+            w!("zh-CN"),
+            LCMAP_SIMPLIFIED_CHINESE,
+            &src,
+            Some(&mut dst),
+            None,
+            None,
+            LPARAM(0),
+        );
+        if written <= 0 {
+            return text.to_string();
+        }
+
+        dst.truncate(written as usize);
+        String::from_utf16(&dst).unwrap_or_else(|_| text.to_string())
+    }
+}
+
+#[cfg(not(windows))]
+fn to_simplified_chinese(text: &str) -> String {
+    text.to_string()
 }
 
 /// 解析 `mm:ss.xx` / `mm:ss.xxx` / `mm:ss:xx` / `mm:ss` 为毫秒
@@ -336,6 +411,7 @@ mod smtc_impl {
         let mut attached: Option<AttachedSession> = None;
         let mut snapshot = PlaybackSnapshot::default();
         let mut active_lines: Vec<LyricLine> = Vec::new();
+        let mut lyrics_resolved = false;
         let mut track_key = String::new();
         let mut track_seq: u64 = 0;
         let mut sync_seq: u64 = 0;
@@ -345,8 +421,14 @@ mod smtc_impl {
 
         loop {
             // 先依据当前播放进度同步一次单行歌词，并计算到下一句的精确睡眠时间
-            let next_sleep_dur =
-                sync_and_compute_next_wait(&state, &snapshot, &active_lines, sync_seq).await;
+            let next_sleep_dur = sync_and_compute_next_wait(
+                &state,
+                &snapshot,
+                &active_lines,
+                lyrics_resolved,
+                sync_seq,
+            )
+            .await;
 
             // 暂停或无同步歌词时直接挂起等待事件（零定时器、0% CPU）
             let signal = match next_sleep_dur {
@@ -383,6 +465,7 @@ mod smtc_impl {
                                 &mut track_key,
                                 &mut track_seq,
                                 &mut active_lines,
+                                &mut lyrics_resolved,
                                 &cache_dir,
                                 &tx,
                                 false,
@@ -406,6 +489,7 @@ mod smtc_impl {
                                     &mut track_key,
                                     &mut track_seq,
                                     &mut active_lines,
+                                    &mut lyrics_resolved,
                                     &cache_dir,
                                     &tx,
                                     false,
@@ -422,6 +506,7 @@ mod smtc_impl {
                             }
                             snapshot = PlaybackSnapshot::default();
                             active_lines.clear();
+                            lyrics_resolved = false;
                             track_key.clear();
                             track_seq = track_seq.wrapping_add(1);
                             sync_seq = sync_seq.wrapping_add(1);
@@ -443,6 +528,7 @@ mod smtc_impl {
                             &mut track_key,
                             &mut track_seq,
                             &mut active_lines,
+                            &mut lyrics_resolved,
                             &cache_dir,
                             &tx,
                             true,
@@ -467,6 +553,7 @@ mod smtc_impl {
                                 &mut track_key,
                                 &mut track_seq,
                                 &mut active_lines,
+                                &mut lyrics_resolved,
                                 &cache_dir,
                                 &tx,
                                 false,
@@ -481,6 +568,7 @@ mod smtc_impl {
                 SmtcSignal::LyricsReady { seq, lines } => {
                     if seq == track_seq {
                         active_lines = lines;
+                        lyrics_resolved = true;
                         sync_seq = sync_seq.wrapping_add(1);
                     }
                 }
@@ -493,11 +581,12 @@ mod smtc_impl {
         Ok(())
     }
 
-    /// 推送当前句歌词（含句内精确已播进度）并计算距离下一句切换的精确等待时间
+    /// 推送当前句歌词（含句内精确已播进度与纯音乐状态）并计算距离下一句切换的精确等待时间
     async fn sync_and_compute_next_wait(
         state: &Arc<AppState>,
         snapshot: &PlaybackSnapshot,
         lines: &[LyricLine],
+        lyrics_resolved: bool,
         sync_seq: u64,
     ) -> Option<Duration> {
         if !snapshot.playing {
@@ -513,10 +602,11 @@ mod smtc_impl {
         let pos_ms = snapshot.current_position_ms();
 
         if lines.is_empty() {
-            // 正在播放但纯音乐或歌词仍在匹配中：保持 playing=true 维持流光与进度丝不闪断
+            // 仅在歌词检索已确认无同步歌词后才置 instrumental=true，避免切歌加载瞬间闪烁
             state
                 .update_lyrics(LyricState {
                     playing: true,
+                    instrumental: lyrics_resolved,
                     line: String::new(),
                     title: snapshot.title.clone(),
                     artist: snapshot.artist.clone(),
@@ -557,6 +647,7 @@ mod smtc_impl {
             state
                 .update_lyrics(LyricState {
                     playing: true,
+                    instrumental: false,
                     line: lines[idx].text.clone(),
                     title: snapshot.title.clone(),
                     artist: snapshot.artist.clone(),
@@ -569,10 +660,14 @@ mod smtc_impl {
                 })
                 .await;
         } else {
-            // 前奏尚未进入第一句歌词：保持 playing=true 维持流光与进度丝，不显示旧句歌词
+            // 前奏尚未进入第一句歌词：若距第一句 >= 2.8 秒，优雅展开物理丝弦共振舞台
+            let wait_to_first = next_line
+                .map(|n| n.time_ms.saturating_sub(pos_ms))
+                .unwrap_or(0);
             state
                 .update_lyrics(LyricState {
                     playing: true,
+                    instrumental: wait_to_first >= 2800,
                     line: String::new(),
                     title: snapshot.title.clone(),
                     artist: snapshot.artist.clone(),
@@ -679,6 +774,7 @@ mod smtc_impl {
         track_key: &mut String,
         track_seq: &mut u64,
         active_lines: &mut Vec<LyricLine>,
+        lyrics_resolved: &mut bool,
         cache_dir: &Path,
         tx: &mpsc::UnboundedSender<SmtcSignal>,
         from_media_event: bool,
@@ -737,6 +833,7 @@ mod smtc_impl {
         *track_key = new_key;
         *track_seq = track_seq.wrapping_add(1);
         active_lines.clear();
+        *lyrics_resolved = false;
 
         let seq = *track_seq;
         let title = snapshot.title.clone();

@@ -137,6 +137,10 @@ function queryThemeDom() {
     lyricLine: themeStageEl.querySelector("[data-lyric-line]"),
     lyricBase: themeStageEl.querySelector("[data-lyric-base]"),
     lyricFill: themeStageEl.querySelector("[data-lyric-fill]"),
+    instrumentalTitle: themeStageEl.querySelector("[data-instrumental-title]"),
+    instrumentalArtist: themeStageEl.querySelector("[data-instrumental-artist]"),
+    sfPlateLabel: themeStageEl.querySelector("[data-sf-plate-label]"),
+    vfdLabel: themeStageEl.querySelector("[data-vfd-label]"),
     dockStage: themeStageEl.querySelector("[data-dock-stage]"),
     dockStrip: themeStageEl.querySelector("[data-dock-strip]"),
     trackProgress: themeStageEl.querySelector("[data-track-progress]"),
@@ -753,6 +757,7 @@ function updateLyrics(lyrics, forceResync = false) {
   latestLyricsAt = performance.now();
 
   const playing = Boolean(lyrics && lyrics.playing);
+  const instrumental = Boolean(lyrics && lyrics.instrumental);
   const line = lyrics && typeof lyrics.line === "string" ? lyrics.line.trim() : "";
   const title = lyrics && typeof lyrics.title === "string" ? lyrics.title : "";
   const artist = lyrics && typeof lyrics.artist === "string" ? lyrics.artist : "";
@@ -781,13 +786,35 @@ function updateLyrics(lyrics, forceResync = false) {
       ? lyrics.sync_seq
       : 0;
 
+  const shouldShowLine = playing && line.length > 0;
+  const shouldShowPlaque = playing && !shouldShowLine && instrumental;
+
   const musicFlag = playing ? "true" : "false";
-  if (dom.screen) dom.screen.dataset.music = musicFlag;
+  if (dom.screen) {
+    dom.screen.dataset.music = musicFlag;
+    dom.screen.dataset.instrumental = shouldShowPlaque ? "true" : "false";
+  }
   if (dom.islandPill) dom.islandPill.dataset.music = musicFlag;
+
+  if (dom.sfPlateLabel) {
+    dom.sfPlateLabel.textContent = shouldShowPlaque ? "TRACK · INSTRUMENTAL" : "TRACK · LYRIC FLAP";
+  }
+  if (dom.vfdLabel) {
+    dom.vfdLabel.textContent = shouldShowPlaque ? "VFD · INSTRUMENTAL" : "VFD · LINE MONITOR";
+  }
+  if (shouldShowPlaque) {
+    const displayTitle = title.trim() || "INSTRUMENTAL";
+    const displayArtist = artist.trim();
+    if (dom.instrumentalTitle && dom.instrumentalTitle.textContent !== displayTitle) {
+      dom.instrumentalTitle.textContent = displayTitle;
+    }
+    if (dom.instrumentalArtist && dom.instrumentalArtist.textContent !== displayArtist) {
+      dom.instrumentalArtist.textContent = displayArtist;
+    }
+  }
 
   syncTrackProgress(playing, trackPosMs, trackDurMs, `${title}|${artist}`, syncSeq, forceResync);
 
-  const shouldShowLine = playing && line.length > 0;
   if (!shouldShowLine) {
     lastLyricShowing = false;
     lastLyricLine = "";
@@ -801,8 +828,13 @@ function updateLyrics(lyrics, forceResync = false) {
     if (dom.lyricBase) dom.lyricBase.textContent = "";
     if (dom.lyricFill) dom.lyricFill.textContent = "";
     if (currentTheme === "island") {
-      dom.lyricStage?.classList.add("is-collapsed");
-      dom.screen?.classList.add("no-lyrics");
+      if (shouldShowPlaque) {
+        dom.lyricStage?.classList.remove("is-collapsed");
+        dom.screen?.classList.remove("no-lyrics");
+      } else {
+        dom.lyricStage?.classList.add("is-collapsed");
+        dom.screen?.classList.add("no-lyrics");
+      }
     }
     return;
   }
