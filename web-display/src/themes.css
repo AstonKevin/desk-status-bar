@@ -39,14 +39,6 @@
   z-index: 0;
 }
 
-.dual-stage {
-  position: relative;
-  z-index: 2;
-  flex: 1;
-  width: 100%;
-  min-height: 0;
-}
-
 .mode-silent,
 .mode-music {
   position: absolute;
@@ -98,33 +90,10 @@
     visibility 0s linear 0s;
 }
 
-/* 通用大号表盘时钟与小号退让时钟 */
-.hero-clock,
 .clock-serif-text {
   font-family: var(--font-clock);
   font-variant-numeric: tabular-nums lining-nums;
   font-feature-settings: "tnum" 1, "lnum" 1;
-}
-
-.hero-clock {
-  display: inline-flex;
-  align-items: baseline;
-  font-size: 7.2rem;
-  font-weight: 400;
-  letter-spacing: 0.06em;
-  line-height: 1;
-}
-
-.hero-sec {
-  font-size: 2.1rem;
-  margin-left: 0.55rem;
-  opacity: 0.62;
-}
-
-.mini-sec {
-  font-size: 1rem;
-  margin-left: 0.25rem;
-  opacity: 0.6;
 }
 
 .colon-pulse {
@@ -133,20 +102,7 @@
   animation: colonPulse 2s ease-in-out infinite;
 }
 
-.hero-clock .colon-pulse {
-  margin: 0 0.28rem;
-}
-
-.center-lyric-block {
-  width: 100%;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-}
-
-/* 左侧分栏型主题（朗格 / 辉光管 / 黑胶）歌词左对齐 */
+/* 辉光管和黑胶主题的歌词左对齐。 */
 .lyric-line-wrap.is-left-stage {
   padding: 0.15rem 0;
   text-align: left;
@@ -283,18 +239,6 @@
   justify-content: flex-end;
 }
 
-.dock-stage.dock-padded {
-  padding-bottom: 0.45rem;
-}
-
-.dock-stage.dock-leica {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 1.4rem;
-  z-index: 5;
-}
-
 @keyframes slowThemeBreath {
   0%,
   100% {
@@ -323,211 +267,15 @@
   }
 }
 
-/* ==================== 1. 朗格萨克森天文月相表盘 ==================== */
-
-.theme-lange {
-  padding: 1.6rem 2.6rem;
-  justify-content: center;
-  background: radial-gradient(ellipse at 27% 42%, #113b33, #031511 52%, #010605);
-}
-
-.lange-glow {
-  position: absolute;
-  inset: .85rem;
-  border-block: 1px solid #d3ac6540;
-  background: repeating-linear-gradient(90deg, #d3ac6540 0 1px, transparent 1px .52rem) center top / 100% .23rem no-repeat;
-}
-
-.theme-lange[data-music="true"] .lange-glow {
-  animation: slowThemeBreath 7.5s ease-in-out infinite;
-}
-
-.lange-body {
-  position: relative;
-  z-index: 2;
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 2.6rem;
-  transition: gap 0.58s var(--ease);
-}
-
-.theme-lange[data-music="true"] .lange-body {
-  gap: 2rem;
-}
-
-.lange-dial-col {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.lange-dial-svg {
-  width: 16.9rem;
-  height: 16.9rem;
-  transition:
-    width 0.62s var(--ease),
-    height 0.62s var(--ease);
-  border-radius: 50%;
-  background: radial-gradient(closest-side, #05110f 94%, transparent 95%),
-    conic-gradient(#936327, #fcdfa1, #4c3018, #d4a265, #fff3bb, #936327);
-  box-shadow: 0 .7rem 1.8rem #000a;
-}
-
-.theme-lange[data-music="true"] .lange-dial-svg {
-  width: 13.2rem;
-  height: 13.2rem;
-}
-
 .lange-hand {
   transform-box: view-box;
   transform-origin: 120px 120px;
 }
 
 @keyframes langeSweep {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
+  to { transform: rotate(360deg); }
 }
 
-.lange-right-col {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  padding-left: 2.4rem;
-  border-left: 1px solid #c69b3c2e;
-  transition:
-    flex 0.58s var(--ease),
-    padding 0.58s var(--ease);
-}
-
-.theme-lange[data-music="true"] .lange-right-col {
-  justify-content: space-between;
-  padding: 0.6rem 0 0.4rem 1.9rem;
-}
-
-.lange-top-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.lange-bigdate {
-  display: inline-flex;
-  align-items: center;
-  gap: .14rem;
-  font-family: var(--font-clock);
-  transition: gap 0.55s var(--ease);
-}
-
-.theme-lange[data-music="true"] .lange-bigdate {
-  gap: 0.28rem;
-}
-
-.lange-cell {
-  width: 3.4rem;
-  height: 5.1rem;
-  border-radius: .16rem;
-  background: linear-gradient(#06100e, #0b2922 48%, #091c18);
-  border: 1px solid #c69b3c80;
-  box-shadow: inset 0 1px 3px #000000d9;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 3.6rem;
-  color: #f5eedf;
-  line-height: 1;
-  transition:
-    width 0.58s var(--ease),
-    height 0.58s var(--ease),
-    font-size 0.58s var(--ease);
-}
-
-.theme-lange[data-music="true"] .lange-cell {
-  width: 2rem;
-  height: 2.9rem;
-  border-radius: 0.22rem;
-  font-size: 2.1rem;
-  border-color: #c69b3c66;
-}
-
-.lange-colon {
-  color: #c69b3c;
-  font-size: 2.8rem;
-  transition: font-size 0.55s var(--ease);
-}
-
-.theme-lange[data-music="true"] .lange-colon {
-  font-size: 1.6rem;
-}
-
-.lange-sec {
-  font-size: 1.5rem;
-  color: #dfbd83;
-  margin-left: 0.45rem;
-  align-self: flex-end;
-  padding-bottom: 0.35rem;
-  transition: font-size 0.55s var(--ease);
-}
-
-.theme-lange[data-music="true"] .lange-sec {
-  font-size: 0.95rem;
-  padding-bottom: 0.12rem;
-}
-
-.lange-status-tag {
-  font-family: var(--font-clock);
-  font-size: 0.78rem;
-  letter-spacing: 0.22em;
-  color: #c69b3c94;
-  opacity: 0;
-  transition: opacity 0.45s ease;
-}
-
-.theme-lange[data-music="true"] .lange-status-tag {
-  opacity: .9;
-}
-
-.lange-mid-stack {
-  position: relative;
-  width: 100%;
-  min-height: 2.4rem;
-  margin: 0.9rem 0 0.5rem;
-  display: flex;
-  align-items: center;
-}
-
-.theme-lange[data-music="true"] .lange-mid-stack {
-  flex: 1;
-  margin: 0;
-}
-
-.lange-silent-sub {
-  font-family: var(--font-clock);
-  font-size: 0.85rem;
-  letter-spacing: .36em;
-  color: #d2b77e;
-  opacity: 1;
-  transition: opacity 0.36s ease;
-}
-
-.theme-lange[data-music="true"] .lange-silent-sub {
-  opacity: 0;
-  position: absolute;
-  pointer-events: none;
-}
-
-.lange-music-pane,
 .opera-music-pane {
   position: absolute;
   inset: 0;
@@ -543,7 +291,6 @@
     visibility 0s linear 0.4s;
 }
 
-.theme-lange[data-music="true"] .lange-music-pane,
 .theme-opera[data-music="true"] .opera-music-pane {
   opacity: 1;
   transform: translateY(0);
@@ -554,61 +301,85 @@
     visibility 0s linear 0s;
 }
 
-.theme-lange .lyric-line {
-  font-size: 2.05rem;
+/* 灵动岛的双星绕行，胶囊始终在轨道前方。 */
+.eclipse-track {
+  position: absolute;
+  width: 37rem;
+  height: 12rem;
+  box-shadow: inset 0 0 0 1px #a3cdf63d;
+  border-radius: 50%;
+  transform: rotate(-16deg);
+  transition: transform .7s var(--ease), opacity .4s;
+}
+.theme-island:not(.no-lyrics.no-dock) .eclipse-track { transform: rotate(-10deg) scale(.72,.62); }
+.island-stage:has([data-expanded=true]) .eclipse-track { opacity: 0; }
+.eclipse-orbit { position: absolute; top: 50%; left: 50%; }
+.eclipse-orbit i { position: absolute; animation: eclipse-x 14s infinite; }
+.eclipse-orbit i::before {
+  content: "";
+  display: block;
+  width: 1.35rem;
+  height: 1.35rem;
+  margin: -.675rem;
+  border-radius: 50%;
+  background: radial-gradient(circle at 75% 28%,#f9fdff,#769bce 29%,#10253e 55%,#050916 65%);
+  box-shadow: 0 0 1rem #9acfff77,inset -1px 1px 1px #cceaff;
+  animation: eclipse-y 14s infinite;
+}
+.eclipse-orbit i + i, .eclipse-orbit i + i::before { animation-delay: -7s; }
+.eclipse-orbit i + i::before {
+  width: .84rem;
+  height: .84rem;
+  margin: -.42rem;
+  background: radial-gradient(circle at 70% 30%,#fff0c1,#a97243 44%,#241725 68%);
+  box-shadow: 0 0 1rem #ffc782aa;
+}
+@keyframes eclipse-x {
+  0%, 100% { transform: translateX(18.5rem); animation-timing-function: cubic-bezier(.37,0,.63,1); }
+  50% { transform: translateX(-18.5rem); animation-timing-function: cubic-bezier(.37,0,.63,1); }
+}
+@keyframes eclipse-y {
+  0%, 100% { transform: translateY(0); animation-timing-function: cubic-bezier(.33,.52,.66,1); }
+  25% { transform: translateY(6rem); animation-timing-function: cubic-bezier(.37,0,.63,1); }
+  75% { transform: translateY(-6rem); animation-timing-function: cubic-bezier(.34,0,.67,.48); }
 }
 
-.theme-lange .lyric-base {
-  color: #82a99e;
+/* 辉光管中的离子随灯丝上浮。 */
+.ions { animation: ion-rise 2.65s linear infinite; }
+.in18-wrap:nth-child(2n) .ions { animation-delay: -1.3s; }
+.in18-wrap:nth-child(3n) .ions { animation-delay: -.6s; }
+@keyframes ion-rise {
+  0% { transform: translateY(5px); opacity: 0; }
+  18%, 64% { opacity: .87; }
+  100% { transform: translateY(-58px); opacity: 0; }
 }
-
-.theme-lange .lyric-fill {
-  color: #f5eedf;
-  text-shadow: 0 0 0.65rem #c69b3c59;
+.tube-scope {
+  position: absolute;
+  width: 85%;
+  height: 3.3rem;
+  top: 1.35rem;
+  left: 7.5%;
+  -webkit-mask-image: linear-gradient(90deg,transparent,black 8% 92%,transparent);
+  mask-image: linear-gradient(90deg,transparent,black 8% 92%,transparent);
 }
+.theme-nixie:not(.no-dock) .tube-scope { top: .05rem; height: 1.85rem; }
+.scope-line { animation: scope-trace 2.8s linear infinite; }
+.scope-line.echo { transform-origin: 0 29px; animation-duration: 4.2s; opacity: .36; scale: 1 -.63; }
+@keyframes scope-trace { to { transform: translateX(-200px); } }
 
-.lange-rail {
-  width: 95%;
-  max-width: 24rem;
-  margin-top: 1.2rem;
-  background: #c69b3c38;
-}
-
-.lange-rail-fill {
-  background: #c69b3c;
-}
-
-.lange-diamond {
+.sf-express {
   position: absolute;
   left: 0;
-  top: 50%;
-  width: 0.45rem;
-  height: 0.45rem;
-  background: #f5eedf;
-  border: 1px solid #c69b3c;
-  transform: translate(-50%, -50%) rotate(45deg);
-  box-shadow: 0 0 0.45rem #c69b3cd9;
+  bottom: .72rem;
+  width: 100%;
+  height: 2.5rem;
+  overflow: hidden;
 }
-
-.lange-alert {
-  background: linear-gradient(155deg, #0c1f19 0%, #06100d 100%);
-  border: 1px solid #c69b3c9e;
-  color: #f5eedf;
-  max-width: 13.5rem;
-}
-
-.lange-alert .t-alert-sub {
-  color: #c69b3c;
-}
-
-.theme-lange .dock-slot {
-  background: #081612;
-  border-color: #c69b3c75;
-}
-
-.theme-lange .dock-dot {
-  border-radius: 1px;
-  transform: rotate(45deg);
+.theme-solari[data-music=true] .sf-express { top: .12rem; bottom: auto; height: 1.66rem; }
+.platform-train { animation: platform-arrival 15s linear -6.2s infinite; }
+@keyframes platform-arrival {
+  from { transform: translateX(-580px); }
+  to { transform: translateX(810px); }
 }
 
 /* ==================== 2. 1974 IN-18 真空辉光电子管 ==================== */
@@ -827,537 +598,6 @@
 
 .theme-nixie .dock-slot {
   background: #140c08;
-}
-
-/* ==================== 3. 宋代马远边角夜山手卷 ==================== */
-
-.theme-song {
-  padding: 1.6rem 2.6rem 1.4rem;
-  background: radial-gradient(ellipse at 74% 25%, #303c43, #101c22 48%, #030609);
-}
-
-.theme-song .art-bg-svg > circle {
-  r: 39px;
-  opacity: .88;
-}
-
-.theme-song .art-bg-svg > circle + circle {
-  r: 46px;
-  opacity: .12;
-}
-
-#sm1 stop:first-child { stop-color: #738689; stop-opacity: .68; }
-
-#sm2 stop:first-child { stop-color: #132328; stop-opacity: 1; }
-
-#sm3 stop:first-child { stop-color: #02090d; }
-
-.theme-song .art-bg-svg > g path { stroke: #090f13; }
-
-.song-mist {
-  animation: slowThemeBreath 9s ease-in-out infinite;
-}
-
-.song-silent-center {
-  align-items: center;
-  justify-content: center;
-  gap: 1.6rem;
-  padding: 0 4rem 2rem 0;
-}
-
-.song-hero-clock {
-  color: #f4ecda;
-  text-shadow: 0 0 1.1rem #d8c39a29;
-  font-size: 5.9rem;
-  letter-spacing: .12em;
-}
-
-.song-colon {
-  color: #c9b387;
-}
-
-.song-music-layout {
-  flex-direction: column;
-  justify-content: space-between;
-}
-
-.song-top-mark {
-  display: flex;
-  align-items: center;
-  gap: 0.9rem;
-}
-
-.song-top-clock {
-  padding-left: 0.9rem;
-  border-left: 1px solid #d8c39a73;
-  font-family: var(--font-clock);
-  font-size: 2.5rem;
-  color: #f2e9d5;
-  letter-spacing: 0.06em;
-  line-height: 1;
-  display: inline-flex;
-  align-items: baseline;
-}
-
-.song-seal {
-  width: 1.75rem;
-  height: 1.75rem;
-  background: #ac3325;
-  border: 1px solid #eb766673;
-  border-radius: 2px;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  place-items: center;
-  padding: 0.1rem;
-  color: #f4e8d4;
-  font-family: "Songti SC", "STSong", "SimSun", serif;
-  font-size: 0.68rem;
-  font-weight: 700;
-  line-height: 1;
-  box-shadow: 0 0 0.7rem #9e2a226b;
-  outline: 1px solid #fbc199aa;
-  outline-offset: -.2rem;
-}
-
-.song-seal.is-big {
-  width: 2.5rem;
-  height: 2.5rem;
-  font-size: 0.95rem;
-}
-
-.theme-song .lyric-line {
-  font-size: 2.35rem;
-  text-shadow: 0 1px .2rem #071316;
-}
-
-.theme-song .lyric-base {
-  color: #b1c5c7;
-}
-
-.theme-song .lyric-fill {
-  color: #f4ecda;
-  text-shadow: 0 0 0.65rem #d8c39a57;
-}
-
-.song-rail {
-  width: 26rem;
-  max-width: 78%;
-  margin-top: 1.4rem;
-  background: #d8c39a33;
-}
-
-.song-rail-fill {
-  background: #d8c39ad9;
-}
-
-.song-cinnabar-dot {
-  position: absolute;
-  left: 0;
-  top: 50%;
-  width: 0.42rem;
-  height: 0.42rem;
-  border-radius: 50%;
-  background: #c43e32;
-  transform: translate(-50%, -50%);
-  box-shadow: 0 0 0.45rem #c43e32e6;
-}
-
-.song-alert {
-  background: #08090af0;
-  border-radius: 0;
-  border-top: 1px solid #d6c0928c;
-  border-bottom: 1px solid #d6c0928c;
-  color: #f2e9d5;
-}
-
-.theme-song .dock-slot {
-  background: #0a0b0c;
-  border-color: #d6c09257;
-  border-radius: 0.4rem;
-}
-
-/* ==================== 4. 徕卡 M11 光学取景器 ==================== */
-
-.theme-leica {
-  padding: 2.15rem 3.2rem;
-  background: #000000;
-}
-
-.leica-coat {
-  position: absolute;
-  width: 28rem;
-  height: 28rem;
-  top: 50%;
-  transform: translateY(-50%);
-  border-radius: 50%;
-  background: radial-gradient(closest-side, #080b0e 45%, #13171b 61%, #06090c 62% 70%, #21272a 70.2%, #07090a 71% 77%, transparent 78% 80%, #060607 81%, transparent),
-    repeating-conic-gradient(#b9c4ce66 0 .22deg, transparent .26deg 3deg);
-  -webkit-mask-image: radial-gradient(closest-side, black 82%, transparent 83%);
-}
-
-.theme-leica[data-music="true"] .leica-coat {
-  opacity: .6;
-}
-
-.leica-frame {
-  position: absolute;
-  inset: 1.1rem 1.6rem;
-  pointer-events: none;
-  z-index: 1;
-}
-
-.lc {
-  position: absolute;
-  width: 1.4rem;
-  height: 1.4rem;
-  border-color: #f4f4f43d;
-  transition: border-color 0.6s ease;
-}
-
-.theme-leica[data-music="true"] .lc {
-  border-color: #f4f4f485;
-}
-
-.lc.tl { top: 0; left: 0; border-top: 1px solid; border-left: 1px solid; }
-.lc.tr { top: 0; right: 0; border-top: 1px solid; border-right: 1px solid; }
-.lc.bl { bottom: 0; left: 0; border-bottom: 1px solid; border-left: 1px solid; }
-.lc.br { bottom: 0; right: 0; border-bottom: 1px solid; border-right: 1px solid; }
-
-.leica-cross {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 1.1rem;
-  height: 1.1rem;
-  transform: translate(-50%, -50%);
-  pointer-events: none;
-  z-index: 1;
-  opacity: 0.14;
-}
-
-.leica-silent-layout,
-.leica-music-layout {
-  flex-direction: column;
-  justify-content: space-between;
-}
-
-.leica-topbar,
-.leica-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.leica-code,
-.leica-foot {
-  font-family: var(--mono);
-  font-size: 0.75rem;
-  letter-spacing: 0.18em;
-  color: #acb8bf;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-}
-
-.leica-foot {
-  width: 100%;
-  color: #849099;
-}
-
-.leica-red-dot {
-  display: inline-block;
-  width: 0.42rem;
-  height: 0.42rem;
-  border-radius: 50%;
-  background: #e1251b;
-  box-shadow: 0 0 0.4rem #e1251bd9;
-}
-
-.leica-red-dot.is-dim {
-  opacity: 0.6;
-  box-shadow: none;
-}
-
-.leica-hero-clock {
-  align-self: center;
-  color: #f4f4f4;
-  font-size: 6.1rem;
-  font-family: var(--mono);
-  letter-spacing: -.045em;
-}
-
-.leica-hero-clock .hero-sec {
-  color: #ff5545;
-  opacity: 1;
-}
-
-.theme-leica.no-dock .leica-silent-layout::after {
-  content: "";
-  position: absolute;
-  bottom: 19%;
-  left: 42%;
-  width: 16%;
-  height: .5rem;
-  background: repeating-linear-gradient(90deg, #afbbc488 0 1px, transparent 1px 10%);
-}
-
-.leica-colon {
-  color: #e1251b;
-}
-
-.leica-colon-soft {
-  color: #bfc1c2;
-}
-
-.leica-mini-clock {
-  font-family: var(--mono);
-  font-size: 2.4rem;
-  color: #f4f4f4;
-  letter-spacing: 0.04em;
-  line-height: 1;
-  display: inline-flex;
-  align-items: baseline;
-}
-
-.leica-meter {
-  position: relative;
-  width: 21rem;
-  height: 1.4rem;
-  opacity: 0;
-  transition: opacity 0.55s ease;
-}
-
-.leica-meter.is-active {
-  opacity: 1;
-}
-
-.leica-meter-svg {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-
-.leica-meter-track {
-  position: absolute;
-  left: 2.38%;
-  right: 2.38%;
-  top: 52%;
-  height: 1.5px;
-}
-
-.leica-meter-fill {
-  position: absolute;
-  inset: 0;
-  background: #f4f4f4;
-  transform-origin: left center;
-  transform: scaleX(0);
-}
-
-.leica-needle {
-  position: absolute;
-  left: 0;
-  top: -0.65rem;
-  width: 2px;
-  height: 1.05rem;
-  background: #e1251b;
-  transform: translateX(-50%);
-  box-shadow: 0 0 0.35rem #e1251be6;
-}
-
-.leica-needle::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  bottom: -0.26rem;
-  transform: translateX(-50%);
-  border-left: 0.22rem solid transparent;
-  border-right: 0.22rem solid transparent;
-  border-bottom: 0.3rem solid #e1251b;
-}
-
-.theme-leica .lyric-line {
-  font-size: 2.35rem;
-}
-
-.theme-leica .lyric-base {
-  color: #899fac;
-}
-
-.theme-leica .lyric-fill {
-  color: #f4f4f4;
-  text-shadow: 0 0 0.6rem #bfc1c247;
-}
-
-.leica-alert {
-  background: #0c0d0f;
-  border: 1px solid #f4f4f447;
-  border-radius: 0.2rem;
-  color: #f4f4f4;
-  max-width: 13rem;
-}
-
-.theme-leica .dock-slot {
-  background: #0b0c0e;
-  border-color: #f4f4f438;
-  border-radius: 0.4rem;
-}
-
-/* ==================== 5. 巴黎 1925 · 盖茨比黑金阶梯浮雕座钟 ==================== */
-
-.theme-deco {
-  padding: 1.5rem 2.6rem 1.3rem;
-  background: radial-gradient(ellipse, #13352f, #061818 55%, #020708);
-}
-
-#dwing stop:first-child { stop-color: #385851; }
-
-#dwing stop:last-child { stop-color: #030f10; }
-
-.theme-deco:not(.no-dock) .deco-pendulum {
-  opacity: 0;
-}
-
-.theme-deco[data-music="true"] .deco-rays {
-  animation: slowThemeBreath 6.5s ease-in-out infinite;
-}
-
-.deco-pendulum {
-  transform-box: view-box;
-  transform-origin: 800px 440px;
-  animation: decoPendulum 3.8s ease-in-out infinite;
-}
-
-@keyframes decoPendulum {
-  0%,
-  100% {
-    transform: rotate(-12deg);
-  }
-  50% {
-    transform: rotate(12deg);
-  }
-}
-
-.deco-silent-center {
-  align-items: center;
-  justify-content: center;
-  padding-bottom: 2.2rem;
-}
-
-.deco-shrine {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.45rem;
-  padding: 1.15rem 2.6rem 1.35rem;
-  border: 1.5px solid #ecc876b8;
-  background: linear-gradient(#0d2521, #02100f);
-  box-shadow:
-    inset 0 0 0 4px #050a14,
-    inset 0 0 0 5px #e4c06f57,
-    0 10px 28px #000000c7;
-  outline: 1px solid #dfbb6866;
-  outline-offset: .36rem;
-}
-
-.deco-shrine-tag {
-  font-family: var(--font-clock);
-  font-size: 0.72rem;
-  letter-spacing: 0.34em;
-  color: #e8c472c2;
-}
-
-.deco-hero-clock {
-  font-size: 5.8rem;
-  color: #faf3e3;
-  text-shadow: 0 0 1.1rem #e4c06f47;
-}
-
-.deco-colon {
-  color: #e4c06f;
-}
-
-.deco-music-layout {
-  flex-direction: column;
-  align-items: center;
-}
-
-.deco-crown {
-  margin-top: 1.25rem;
-  padding: 0.38rem 1.65rem;
-  border: 1px solid #e4c06f8f;
-  background: #061b18;
-  font-family: var(--font-clock);
-  font-size: 2.15rem;
-  color: #faf3e3;
-  letter-spacing: 0.08em;
-  line-height: 1;
-  display: inline-flex;
-  align-items: baseline;
-}
-
-.theme-deco .center-lyric-block {
-  padding: 0 6rem 2rem;
-}
-
-.theme-deco .lyric-line {
-  font-size: 2.25rem;
-}
-
-.theme-deco .lyric-base {
-  color: #8faca1;
-}
-
-.theme-deco .lyric-fill {
-  color: #faf3e3;
-  text-shadow: 0 0 0.7rem #e4c06f73;
-}
-
-.deco-rail {
-  width: 24rem;
-  max-width: 82%;
-  margin-top: 1.25rem;
-  background: #e4c06f47;
-}
-
-.deco-rail-fill {
-  background: linear-gradient(90deg, #16986d 0%, #e4c06f 100%);
-}
-
-.deco-diamond {
-  position: absolute;
-  left: 0;
-  top: 50%;
-  width: 0.5rem;
-  height: 0.5rem;
-  background: #6ce8bc;
-  border: 1px solid #fae5a6;
-  transform: translate(-50%, -50%) rotate(45deg);
-  box-shadow: 0 0 0.45rem #e4c06fe6;
-}
-
-.deco-alert {
-  max-width: 15.6rem;
-  background: #08201d;
-  border: 1px solid #e4c06f;
-  border-radius: 0;
-  box-shadow: inset 0 0 0 2px #07101e, inset 0 0 0 3px #e4c06f61;
-  color: #faf3e3;
-  right: 1.6rem;
-}
-
-.deco-alert .t-alert-sub {
-  color: #e4c06f;
-}
-
-.theme-deco .dock-slot {
-  background: #0b201e;
-  border-color: #e4c06f85;
-  border-radius: 0.35rem;
-}
-
-.theme-deco .dock-dot {
-  border-radius: 1px;
-  transform: rotate(45deg);
 }
 
 /* ==================== 6. 意大利 Solari di Udine 1966 机械翻页钟 ==================== */
@@ -1993,16 +1233,13 @@
   fill: #ffa03c;
 }
 
-.opera-vinyl-spin {
+.opera-vinyl-spin, .opera-strobe-ring {
   transform-box: view-box;
   transform-origin: 122px 130px;
-  animation: spinCW 6.5s linear infinite;
-  animation-play-state: paused;
+  animation: spinCW 1.8s linear infinite;
 }
-
-.theme-opera[data-music="true"] .opera-vinyl-spin {
-  animation-play-state: running;
-}
+.opera-strobe-ring { animation-duration: 16s; }
+.opera-strobe-dot { animation: slowThemeBreath 1.8s ease-in-out infinite; }
 
 .opera-tonearm {
   transform-box: view-box;
@@ -2321,7 +1558,7 @@
   height: 7.1rem;
 }
 
-/* 湖蓝 VU 指针：静默停靠在 -40dB 左侧，听歌启动有机双声道律动（0 JS 轮询） */
+/* 湖蓝双指针在待机时小幅摆动，播放时扩大摆幅。 */
 .mc-needle {
   transform-box: view-box;
   transform-origin: 110px 146px;
@@ -2520,13 +1757,44 @@
   align-items: center;
 }
 
-.theme-mcintosh.no-dock .mc-dock-center::before {
-  content: "";
-  width: 18rem;
-  height: 1.7rem;
-  background: repeating-linear-gradient(90deg, #020304 0 .28rem, #303940 .29rem, #10171b .35rem .6rem);
-  border-radius: .25rem;
-  flex-shrink: 0;
+.mc-spectrum {
+  display: flex;
+  align-items: end;
+  width: 20rem;
+  height: 2.24rem;
+  padding: .24rem .5rem;
+  border: 1px solid #134053;
+  background: #000a11;
+  border-radius: .3rem;
+  gap: .18rem;
+  -webkit-mask-image: repeating-linear-gradient(to top,#000 0 3px,#0005 3px 4px);
+  mask-image: repeating-linear-gradient(to top,#000 0 3px,#0005 3px 4px);
+}
+.theme-mcintosh:not(.no-dock) .mc-spectrum { display: none; }
+.mc-spectrum i {
+  flex: 1;
+  height: 100%;
+  background: linear-gradient(#ffa251 0 9%,#79eeef 15%,#03acff 65%,#196cd6);
+  transform-origin: bottom;
+  animation: power-level 1.85s ease-in-out infinite;
+}
+.mc-spectrum i:nth-child(3n) { animation-duration: 1.55s; }
+.mc-spectrum i:nth-child(4n) { animation-duration: 2.15s; }
+@keyframes power-level {
+  0%, 100% { transform: scaleY(.28); }
+  12%, 60% { transform: scaleY(.86); }
+  28%, 68% { transform: scaleY(.39); }
+  45% { transform: scaleY(1); }
+  82% { transform: scaleY(.55); }
+}
+.theme-mcintosh[data-music=false] .mc-needle { animation: meter-idle 5s ease-in-out infinite; }
+.theme-mcintosh[data-music=false] .mc-needle-r { animation-delay: -2.4s; animation-duration: 5.7s; }
+@keyframes meter-idle {
+  0%, 100% { transform: rotate(-38deg); }
+  18% { transform: rotate(-10deg); }
+  35%, 74% { transform: rotate(-26deg); }
+  55% { transform: rotate(-4deg); }
+  85% { transform: rotate(-17deg); }
 }
 
 .mc-dock-center .is-empty { width: 0; }
@@ -2663,24 +1931,6 @@
   color: #adbbce;
 }
 
-/* 2. 朗格萨克森月相表盘：左对齐暖象牙白曲名 + 萨克森鎏金演奏者 */
-.theme-lange .instrumental-plaque {
-  max-width: 24rem;
-  gap: 0.38rem;
-}
-
-.theme-lange .instrumental-title {
-  font-size: 1.9rem;
-  color: #f5eedf;
-  text-shadow: 0 0 0.65rem #c69b3c52;
-}
-
-.theme-lange .instrumental-artist {
-  font-size: 0.84rem;
-  letter-spacing: 0.16em;
-  color: #d4ae5ead;
-}
-
 /* 3. 1974 IN-18 真空辉光电子管：琥珀辉光曲名 + 复古等宽演奏者 */
 .theme-nixie .instrumental-plaque {
   gap: 0.35rem;
@@ -2697,82 +1947,6 @@
   font-size: 0.76rem;
   letter-spacing: 0.16em;
   color: #ffb062ad;
-}
-
-/* 4. 宋代马远夜山手卷：宣纸月白宋体曲名 + 朱砂微印圆点 + 烟岚青灰演奏者 */
-.theme-song .instrumental-plaque {
-  max-width: 38rem;
-  gap: 0.45rem;
-}
-
-.theme-song .instrumental-title {
-  font-size: 2.15rem;
-  letter-spacing: 0.1em;
-  color: #f1e9d8;
-}
-
-.theme-song .instrumental-title::before {
-  display: inline-block;
-  margin: 0 .55rem .28em 0;
-  content: "";
-  width: 0.42rem;
-  height: 0.42rem;
-  border-radius: 50%;
-  background: #c94f43;
-}
-
-.theme-song .instrumental-artist {
-  font-size: 0.9rem;
-  letter-spacing: 0.22em;
-  color: #b6c6d49e;
-}
-
-/* 5. 徕卡 M11 光学旁轴取景器：冷铂金曲名 + 徕卡小红点参数演奏者 */
-.theme-leica .instrumental-plaque {
-  max-width: 38rem;
-  gap: 0.42rem;
-}
-
-.theme-leica .instrumental-title {
-  font-size: 2.05rem;
-  letter-spacing: 0.06em;
-  color: #f4f4f4;
-}
-
-.theme-leica .instrumental-artist {
-  font-family: var(--mono);
-  font-size: 0.78rem;
-  letter-spacing: 0.2em;
-  color: #bfc1c2ad;
-}
-
-.theme-leica .instrumental-artist::before {
-  display: inline-block;
-  margin: 0 .45rem .1em 0;
-  content: "";
-  width: 0.34rem;
-  height: 0.34rem;
-  border-radius: 50%;
-  background: #e1261c;
-}
-
-/* 6. 巴黎 1925 黑金阶梯浮雕座钟：24K 香槟鎏金曲名（避开左右柱廊） */
-.theme-deco .instrumental-plaque {
-  max-width: 29rem;
-  gap: 0.4rem;
-}
-
-.theme-deco .instrumental-title {
-  font-size: 2rem;
-  letter-spacing: 0.08em;
-  color: #fae5a6;
-  text-shadow: 0 0 0.7rem #c89b4052;
-}
-
-.theme-deco .instrumental-artist {
-  font-size: 0.86rem;
-  letter-spacing: 0.2em;
-  color: #7cd6b4ad;
 }
 
 /* 7. 意大利 Solari 1966 机械翻页钟：雾白工业级曲名 + 航空橙方标 */
@@ -2843,7 +2017,7 @@
   color: #92d6ffb8;
 }
 
-/* 漫游系列用固定比例取景，避免宽屏预览时图景与时间错位。 */
+/* 横幅主题按 20:9 固定取景，保持背景和活动部件对齐。 */
 .voyage {
   padding: 0;
   justify-content: center;
@@ -2945,6 +2119,467 @@
   box-shadow: 0 0 .6rem var(--accent);
 }
 
+/* 典藏 01 · 雪岭星盘 */
+.theme-lange {
+  --ink: #fff2de;
+  --accent: #f3c397;
+  --muted: #c2d1e5;
+}
+.theme-lange .scene { background: #06132a url("/scenes/lange.webp") center/cover; }
+.ski-lift { transition: opacity .5s; }
+.theme-lange[data-music=true] .ski-lift { opacity: .38; }
+.lift-up { transform: translate(520px,196px); animation: ascent 20s linear -8.9s infinite; }
+.lift-down { transform: translate(712px,158px); animation: descent 20s linear -3.5s infinite; }
+@keyframes ascent {
+  from { transform: translate(288px,248px); }
+  to { transform: translate(826px,126.4px); }
+}
+@keyframes descent {
+  from { transform: translate(826px,132.4px); }
+  to { transform: translate(288px,254px); }
+}
+.alpine-snow { animation: alpine-snow 5.3s linear infinite; }
+@keyframes alpine-snow { to { transform: translate(-142px,106px); } }
+
+.theme-lange .lange-dial-svg {
+  position: absolute;
+  width: 35.25%;
+  top: 7.83%;
+  left: 3.3%;
+}
+.theme-lange .voyage-clock {
+  z-index: 1;
+  left: 67%;
+  top: 26%;
+  transform: translate(-50%,-50%);
+  font-size: 6.25rem;
+  letter-spacing: .025em;
+  color: #ffedcf;
+  -webkit-text-stroke: .012em;
+  text-shadow: 0 .05em .2em #000b;
+}
+.theme-lange .voyage-clock small {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: .08em;
+  left: 50%;
+  top: 107%;
+  transform: translateX(-50%);
+  margin: 0;
+  font-size: 1.95rem;
+}
+.theme-lange .voyage-clock small::before, .theme-lange .voyage-clock small::after {
+  content: "";
+  width: 5rem;
+  height: 1px;
+  margin-right: .45rem;
+  background: linear-gradient(90deg,transparent,#eac08e);
+}
+.theme-lange .voyage-clock small::after { transform: rotate(180deg); margin: 0 0 0 .45rem; }
+.theme-lange[data-music=true] .voyage-clock { transform: translate(-50%,-63%) scale(.86); }
+.theme-lange .scene::after {
+  content: "";
+  position: absolute;
+  inset: 33% 0 8% 39%;
+  background: radial-gradient(ellipse, #020c21ee 0%, #061329bc 44%, transparent 74%);
+  transition: opacity .6s;
+  opacity: 0;
+}
+.voyage.theme-lange .voyage-music {
+  left: 43%;
+  width: 48%;
+  bottom: 7.45rem;
+  text-shadow: 0 .1rem .25rem #010514;
+}
+.voyage.theme-lange .g-rail { left: 45.5%; width: 43%; bottom: 6.35rem; }
+.theme-lange .dock-stage { left: 42%; width: 58%; bottom: 1rem; }
+.theme-lange .theme-alert { left: 2rem; right: auto; top: auto; bottom: 1.5rem; background: #0c1830f5; }
+
+/* 典藏 03 · 青绿江山 */
+@font-face {
+  font-family: "RiverInk";
+  src: url("/fonts/clock-ink.ttf") format("truetype");
+  font-display: block;
+}
+.theme-song {
+  --ink: #163a39;
+  --accent: #9e3421;
+  --muted: #765d40;
+}
+.theme-song .scene { background: #f4d5a0 url("/scenes/song.webp") center/cover; }
+.theme-song .voyage-clock {
+  top: 34%;
+  left: 51%;
+  align-items: center;
+  transform: translate(-50%,-50%);
+  font: 6.45rem/1 "RiverInk", var(--font-lyric);
+  color: #122f2e;
+}
+.theme-song .voyage-clock i { margin: 0 .01em; }
+.theme-song .voyage-clock small {
+  display: flex;
+  flex-direction: column;
+  margin-left: .54em;
+  padding: .12em .1em;
+  background: #a7341e;
+  color: #fff0cb;
+  border: .08em solid #f3cf97;
+  outline: .065em solid #a7341e;
+  border-radius: 12% 6% 13% 8%;
+  font: 1.68rem/.99 "RiverInk",serif;
+  transform: rotate(2deg);
+}
+.theme-song .voyage-clock small::before { content: none; }
+.river-inscription {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: .9rem;
+  left: 50%;
+  top: 53%;
+  transform: translate(-50%,-50%);
+  font: 1.37rem/1.3 KaiTi, STKaiti, var(--font-lyric);
+  letter-spacing: .35em;
+  color: #68482b;
+  white-space: nowrap;
+  transition: opacity .36s;
+}
+.river-inscription::before, .river-inscription::after {
+  content: "";
+  width: 3.3rem;
+  height: 1px;
+  background: linear-gradient(90deg,transparent,#ac7943);
+}
+.river-inscription::after { transform: rotate(180deg); margin-left: -.35em; }
+.crane-flight { transform: translate(672px,46px); animation: silk-flight 26s linear -4s infinite; }
+@keyframes silk-flight {
+  0% { transform: translate(840px,55px); }
+  29% { transform: translate(575px,26px) scale(.81); }
+  72% { transform: translate(200px,25px) scale(.81); }
+  100% { transform: translate(-108px,67px); }
+}
+.crane-wing { animation: crane-beat 1.85s ease-in-out infinite; }
+@keyframes crane-beat {
+  0%, 100% { transform: scaleY(1); }
+  42% { transform: scaleY(-.72) skewX(-16deg); }
+  79% { transform: scaleY(.87); }
+}
+.boat-passage { transform: translate(355px,330px); animation: sampan 38s linear -10s infinite; }
+@keyframes sampan {
+  0% { transform: translate(220px,333px); opacity: 0; }
+  10%, 90% { opacity: 1; }
+  100% { transform: translate(688px,321px); opacity: 0; }
+}
+.gentle-boat { animation: gentle-swell 3s ease-in-out infinite alternate; }
+.silk-falls { animation: cascade 1.25s linear infinite; opacity: .68; }
+@keyframes cascade { to { stroke-dashoffset: -37; } }
+.ripples path { animation: river-shine 5s ease-in-out infinite alternate; }
+.ripples path + path { animation-delay: -4s; }
+@keyframes river-shine {
+  from { opacity: 0; transform: translateX(-5px); }
+  to { opacity: .87; transform: translateX(4px); }
+}
+.theme-song[data-music=true] .river-inscription { opacity: 0; }
+.theme-song[data-music=true] .voyage-clock { transform: translate(-50%,-88%) scale(.74); }
+.voyage.theme-song .voyage-music { left: 28%; width: 46%; bottom: 10.6rem; }
+.theme-song .lyric-line, .theme-song .instrumental-title { font-family: KaiTi, STKaiti, var(--font-lyric); font-weight: 600; }
+.voyage.theme-song .g-rail {
+  bottom: 9.65rem;
+  left: 32%;
+  width: 38%;
+  background: #92642c59;
+}
+.theme-song .g-cursor-carrier::before {
+  background: #ab3522;
+  width: .54rem;
+  height: .54rem;
+  border: 1px solid #ffeecc;
+  border-radius: 1px;
+  box-shadow: 0 0 0 1px #ab3522;
+}
+.theme-song .theme-alert {
+  top: .85rem;
+  right: 1.5rem;
+  max-width: 13rem;
+  background: #fae5bbf5;
+  color: #273e35;
+  border-radius: .08rem;
+}
+.theme-song .dock-slot { background: #112e2bf2; }
+
+/* 典藏 04 · 银盐公路 */
+.theme-leica {
+  --ink: #fff;
+  --accent: #ef3829;
+  --muted: #d4d5d5;
+}
+.theme-leica .scene { background: #ccc url("/scenes/leica.webp") center/cover; }
+.theme-leica .scene::after {
+  content: "";
+  position: absolute;
+  inset: 40% 41% 0 0;
+  background: linear-gradient(transparent, #060606e6 38%, #0c0d0ef2);
+  -webkit-mask-image: linear-gradient(90deg,black 80%,transparent);
+  mask-image: linear-gradient(90deg,black 80%,transparent);
+  opacity: 0;
+  transition: opacity .5s;
+}
+/* 跟拍镜头中近处的路面比临湖的护栏移动得更快。 */
+.asphalt, .road-posts {
+  position: absolute;
+  right: 0;
+  width: 150rem;
+  bottom: 0;
+  height: 6.15rem;
+  background: url("/scenes/leica.webp") repeat-x left bottom / 50rem 22.5rem;
+  animation: road-passes 5.1s linear infinite;
+}
+/* 中间一段反向拼接，两端的反光与路缘在循环处连续。 */
+.asphalt::before {
+  content: "";
+  position: absolute;
+  inset: 0 50rem;
+  background: inherit;
+  transform: scaleX(-1);
+}
+@keyframes road-passes { to { transform: translateX(100rem); } }
+.asphalt::after {
+  content: "";
+  position: absolute;
+  inset: 58% 0 auto -12.5rem;
+  height: .2rem;
+  background: repeating-linear-gradient(90deg,#eee0,#eee7 .7rem,#eee5 4.8rem,#eee0 5.4rem,transparent 12.5rem);
+  animation: lane-passes 2.35s linear infinite;
+}
+@keyframes lane-passes { to { transform: translateX(12.5rem); } }
+.road-posts {
+  bottom: 6.08rem;
+  height: 1.8rem;
+  background:
+    linear-gradient(90deg,#363636,#858585 .14rem,#515151 .4rem,#262626 .62rem,transparent .72rem) 0 0 / 12.5rem 100%,
+    linear-gradient(transparent 25%,#aaa 26%,#373737 29% 32%,transparent 34% 75%,#424242 76% 79%,transparent 80%);
+  animation-duration: 9.2s;
+}
+.road-posts::before {
+  content: "";
+  position: absolute;
+  inset: -.05rem 0 auto;
+  height: .28rem;
+  background: repeating-linear-gradient(90deg,#575757,#d8d8d8 .18rem,#8d8d8d .54rem,#2e2e2e .76rem,transparent .82rem 12.5rem);
+}
+.coupe {
+  --paint: url("/scenes/coupe.webp");
+  position: absolute;
+  z-index: 1;
+  width: 21rem;
+  height: 7rem;
+  left: 53%;
+  top: 51%;
+  animation: tracking-shot 13s ease-in-out infinite;
+}
+@keyframes tracking-shot {
+  0%, 100% { transform: translateX(1.4rem); }
+  34% { transform: translateX(-1.95rem); }
+  59% { transform: translateX(.12rem); }
+  71% { transform: translateX(-.42rem); }
+}
+.coupe::before, .coupe::after, .coachwork { position: absolute; inset: 0; }
+.coupe::before, .coupe::after, .coachwork::after, .coachwork::before { content: ""; }
+.coupe::before {
+  top: 94%;
+  height: 70%;
+  background: var(--paint) center/100% 100%;
+  transform: scaleY(-1);
+  opacity: .42;
+  filter: blur(.16rem);
+  -webkit-mask-image: linear-gradient(transparent 8%,#000 87%);
+  mask-image: linear-gradient(transparent 8%,#000 87%);
+}
+.coupe::after {
+  inset: 86% 2% -6%;
+  background:
+    radial-gradient(ellipse 12% 23% at 18% 51%, #000 16%,transparent),
+    radial-gradient(ellipse 12% 23% at 76% 51%, #000 16%,transparent),
+    radial-gradient(ellipse,#050505 20%,#060606ba 42%,transparent 72%);
+}
+.coachwork {
+  z-index: 1;
+  background: var(--paint) center/contain no-repeat;
+  animation: suspension .94s ease-in-out infinite;
+}
+@keyframes suspension {
+  0%, 100% { transform: translateY(0); }
+  27% { transform: translateY(-.047rem) rotate(-.12deg); }
+  65% { transform: translateY(.025rem) rotate(.09deg); }
+}
+/* 旋转透明车身素材中两处轮辋，轮胎一周的路程对应约 0.55 秒的路面位移。 */
+.spokes {
+  position: absolute;
+  left: 2.9375rem;
+  top: 3.875rem;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  background: var(--paint) -2.9375rem -3.875rem / 21rem 7rem;
+  animation: spinCCW .55s linear infinite;
+}
+.spokes.rear { left: 14.5625rem; background-position-x: -14.5625rem; }
+.coachwork::before, .coachwork::after {
+  position: absolute;
+  left: 3.8%;
+  top: 54%;
+  width: .35rem;
+  height: .74rem;
+  border-radius: 50%;
+  background: #fff9df;
+  box-shadow: -.35rem .05rem 1rem .25rem #ffefc1a8;
+}
+.coachwork::after {
+  top: 53%;
+  left: 95.25%;
+  height: .45rem;
+  background: #ffd493;
+  box-shadow: 0 0 .38rem .11rem #ff3214, .2rem 0 1rem .34rem #e9160a99;
+}
+.finder { position: absolute; inset: 0; z-index: 1; }
+.film-stock, .film-time {
+  position: absolute;
+  font: 700 .97rem/1 var(--mono);
+  letter-spacing: .06em;
+}
+.film-stock { top: 2.6rem; left: 4.18rem; color: #1c1d1e; }
+.film-time {
+  z-index: 1;
+  bottom: 2.35rem;
+  left: 5.8%;
+  width: 42%;
+  text-align: center;
+  font-size: .9rem;
+  opacity: 0;
+  transition: opacity .5s;
+}
+.theme-leica[data-music=true] .film-time { opacity: 1; }
+.theme-leica .voyage-clock {
+  z-index: 1;
+  top: 22%;
+  left: 5.6%;
+  color: #1a1a1a;
+  font: 900 7.65rem/.95 Arial, var(--font-sans);
+  letter-spacing: -.062em;
+  transform-origin: left;
+  transform: scaleX(.8);
+}
+.theme-leica .voyage-clock i {
+  align-self: center;
+  margin: .08em .072em 0 .115em;
+  width: .18em;
+  height: .5em;
+  color: transparent;
+  background: radial-gradient(ellipse .09em .072em at 50% 16%,#d52218 95%,transparent),
+              radial-gradient(ellipse .09em .072em at 50% 84%,#d52218 95%,transparent);
+}
+.theme-leica .voyage-clock small {
+  font: bold 2.35rem/1 var(--mono);
+  background: #d52218;
+  color: #fff;
+  padding: .07em .14em;
+  margin-left: .52em;
+  border-radius: .08em;
+  letter-spacing: 0;
+}
+.theme-leica .voyage-clock small::before { content: none; }
+.theme-leica[data-music=true] .voyage-clock { transform: translateY(-.9rem) scale(.8, .93); }
+.voyage.theme-leica .g-rail { left: 5.8%; width: 42%; bottom: 4.25rem; }
+.voyage.theme-leica .voyage-music { left: 5.8%; width: 42%; bottom: 5.75rem; }
+.theme-leica .instrumental-artist { color: #ff9e91; }
+.theme-leica .dock-stage { left: 51%; width: 47%; bottom: .75rem; }
+.meter-scale { position: absolute; width: 105%; left: -2.5%; top: 0; transform: translateY(-54%); }
+.theme-leica .g-cursor-carrier::before {
+  height: 1.03rem;
+  width: .21rem;
+  border-radius: 0;
+  background: var(--accent);
+  transform: translate(-50%,-70%);
+}
+.theme-leica .theme-alert { border: none; border-left: .3rem solid var(--accent); border-radius: 0; }
+
+/* 器物 05 · 月下潮汐 */
+@font-face {
+  font-family: "Tide";
+  src: url("/fonts/clock-tide.ttf") format("truetype");
+  font-display: block;
+}
+.theme-deco {
+  --ink: #fff5d9;
+  --accent: #ffce91;
+  --muted: #b8d4ec;
+}
+.theme-deco .scene { background: #102846 url("/scenes/deco.webp") center/cover; }
+.lantern-ray {
+  transform-box: view-box;
+  transform-origin: 686px 82px;
+  animation: lighthouse-turn 9s ease-in-out infinite;
+}
+@keyframes lighthouse-turn {
+  0%, 60%, 100% { opacity: 0; transform: scaleX(.12); }
+  16% { opacity: .5; transform: rotate(13deg) scaleX(.83); }
+  31% { opacity: .87; transform: rotate(2deg); }
+  48% { opacity: .68; transform: rotate(-12deg) scaleX(.78); }
+}
+.lantern-glow { animation: lantern-flare 9s ease-in-out infinite; }
+@keyframes lantern-flare {
+  0%, 47%, 68%, 100% { opacity: .18; }
+  57% { opacity: 1; }
+}
+.moon-wake path { animation: silver-tide 3.2s ease-in-out infinite alternate; }
+.moon-wake path + path { animation-delay: -2.8s; }
+@keyframes silver-tide {
+  from { opacity: .08; transform: translate(-3px,-2px); }
+  to { opacity: .91; transform: translate(3px,2px); }
+}
+.coaster { transform: translate(270px,257px); animation: coast-passage 88s linear -53s infinite; }
+@keyframes coast-passage {
+  0% { transform: translate(-30px,264px); }
+  95% { opacity: 1; }
+  100% { transform: translate(499px,252px); opacity: 0; }
+}
+.sailboat { animation: gentle-swell 3.8s ease-in-out infinite alternate; }
+@keyframes gentle-swell {
+  from { transform: translateY(1.8px) rotate(-3deg); }
+  to { transform: translateY(-1.8px) rotate(3deg); }
+}
+.theme-deco .voyage-clock {
+  z-index: 1;
+  left: 28%;
+  top: 35%;
+  transform: translate(-50%,-50%);
+  font: 7.8rem/1 "Tide", var(--font-sans);
+  text-shadow: 0 .02em .16em #03142d70;
+}
+.theme-deco .voyage-clock i { margin: 0 .005em; }
+.theme-deco .voyage-clock small {
+  font-size: .39em;
+  margin-left: .33em;
+  letter-spacing: .035em;
+}
+.theme-deco .voyage-clock small::before { content: none; }
+.theme-deco[data-music=true] .voyage-clock { transform: translate(-50%,-83%) scale(.82); }
+.theme-deco .scene::after {
+  content: "";
+  position: absolute;
+  inset: 24% 43% 36% 0;
+  background: radial-gradient(ellipse,#0d294ccc 6%,#0c284a99 42%,transparent 72%);
+  opacity: 0;
+  transition: opacity .6s;
+}
+.voyage.theme-deco .voyage-music { left: 5.5%; width: 45%; bottom: 10.6rem; text-shadow: 0 1px .3rem #071831; }
+.voyage.theme-deco .g-rail { bottom: 9.6rem; left: 8%; width: 40%; background: #e5f1ff55; }
+.theme-deco .g-cursor-carrier::before { background: var(--accent); box-shadow: 0 0 .6rem #ffc880; }
+.theme-deco .dock-stage { bottom: .75rem; }
+.theme-deco .dock-slot, .theme-deco .theme-alert { background: #092240f2; border: 1px solid #e5dbb773; }
+.theme-deco .theme-alert { top: auto; bottom: 1.2rem; right: 1.45rem; max-width: 13rem; }
+
 /* 鲸歌 */
 .theme-whale {
   --ink: #e0fff6;
@@ -2952,6 +2587,44 @@
   --muted: #9cbfc8;
 }
 
+.humpback {
+  position: absolute;
+  top: 12%;
+  left: 36%;
+  width: 61%;
+  aspect-ratio: 2;
+  animation: whale-glide 16s ease-in-out infinite;
+}
+.humpback::before, .humpback i {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: url("/scenes/humpback.webp") center/contain no-repeat;
+}
+/* 尾柄和躯干在同一关节处衔接，尾鳍拍水比鲸身起伏更快。 */
+.humpback::before {
+  -webkit-mask-image: linear-gradient(90deg,#000 76%,transparent 80%);
+  mask-image: linear-gradient(90deg,#000 76%,transparent 80%);
+}
+.humpback i {
+  -webkit-mask-image: linear-gradient(90deg,transparent 74%,#000 78%);
+  mask-image: linear-gradient(90deg,transparent 74%,#000 78%);
+  transform-origin: 77% 39%;
+  animation: fluke-stroke 4.8s ease-in-out infinite alternate;
+}
+@keyframes whale-glide {
+  0%, 100% { transform: translate(1.4rem,-.48rem) rotate(-3deg) scale(.95); }
+  30% { transform: translate(-.16rem,1.12rem) rotate(3deg); }
+  58% { transform: translate(-1.5rem,-.45rem) rotate(5deg) scale(.98); }
+  81% { transform: translate(.38rem,.56rem) rotate(-2deg) scale(.94); }
+}
+@keyframes fluke-stroke { from { transform: rotate(-6deg); } to { transform: rotate(8deg); } }
+.ocean-current { position: relative; }
+.sunbeams { animation: ocean-light 7s ease-in-out infinite alternate; }
+@keyframes ocean-light {
+  from { opacity: .035; transform: translateX(-28px); }
+  to { opacity: .16; transform: translateX(36px); }
+}
 .theme-whale .scene { background: #031b32 url("/scenes/whale.webp") center/cover; }
 
 .theme-whale .scene::after, .theme-mesa .scene::after, .theme-orbit .scene::after {
@@ -3071,7 +2744,20 @@
   transform: translate(-50%, -100%);
 }
 
-.theme-mesa .g-rail:not(.is-active) .streamliner { left: 58%; }
+.theme-mesa .g-rail:not(.is-active) .g-cursor-carrier { animation: bridge-crossing 17s linear -9.4s infinite; }
+@keyframes bridge-crossing {
+  from { transform: translateX(-19rem); }
+  to { transform: translateX(51.5rem); }
+}
+.streamliner { overflow: visible; }
+.desert-balloon { transform: translate(523px,85px); animation: balloon-drift 48s linear -15s infinite; }
+@keyframes balloon-drift {
+  0% { transform: translate(364px,148px) scale(.58); opacity: 0; }
+  10% { opacity: 1; }
+  44% { transform: translate(567px,60px) scale(1); }
+  79% { transform: translate(721px,98px) scale(.85); }
+  100% { transform: translate(825px,51px) scale(.68); }
+}
 .theme-mesa .voyage-music { bottom: .9rem; }
 .theme-mesa:not(.no-dock) .voyage-music { bottom: 3.36rem; }
 .theme-mesa .dock-stage { bottom: .25rem; }
@@ -3089,8 +2775,18 @@
 .cassette .hub {
   transform-box: view-box;
   transform-origin: 0 0;
+  animation: spinCW 4.6s linear infinite;
 }
-.theme-tape[data-music=true] .hub { animation: spinCW 5s linear infinite; }
+.cassette .take-up .hub { animation-duration: 3.6s; }
+.tape-pack { transform-origin: 0 0; animation: spool-out 55s ease-in-out infinite alternate; }
+.take-up .tape-pack { animation-name: spool-in; }
+@keyframes spool-out { to { transform: scale(.81); } }
+@keyframes spool-in { to { transform: scale(1.24); } }
+.cassette .spool-glint { animation: reel-sheen 6s ease-in-out infinite alternate; }
+@keyframes reel-sheen {
+  from { transform: translateX(-78px); opacity: .025; }
+  to { transform: translateX(76px); opacity: .14; }
+}
 
 .theme-tape .voyage-clock {
   top: 2.97rem;
@@ -3141,6 +2837,56 @@
 
 .theme-orbit .scene { background: #03050a url("/scenes/orbit.webp") center/cover; }
 .theme-orbit .scene::after { background: linear-gradient(transparent 50%, #020611eb 73%, #01040b); }
+.saturn-orbit {
+  position: absolute;
+  left: 68.5%;
+  top: 45%;
+  transform: rotate(-19deg);
+}
+.moon-path {
+  position: absolute;
+  animation: lunar-orbit 19s linear -5s infinite;
+}
+.moon-path i {
+  display: block;
+  width: 2.46rem;
+  height: 2.46rem;
+  margin: -1.23rem;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 33% 34%,#64493566 0 6%,transparent 8%),
+    radial-gradient(circle at 24% 64%,#53453288 0 4%,transparent 6%),
+    radial-gradient(circle at 10% 15%,#fff1da,#b79276 28%,#685040 43%,#181728 63%,#080b16 80%);
+  box-shadow: inset .1rem .06rem .11rem #ffecd3,0 0 .7rem #d6ac8426;
+}
+.moon-path.ice { animation-delay: -14.5s; }
+.moon-path.ice i { transform: scale(.62); filter: hue-rotate(177deg); }
+@keyframes lunar-orbit {
+  0%, 100% { transform: translate(-16.85rem,0); }
+  12.5% { transform: translate(-11.92rem,3.33rem) scale(1.18); }
+  25% { transform: translate(0,4.7rem) scale(1.32); }
+  37.5% { transform: translate(11.92rem,3.33rem) scale(1.18); }
+  50% { transform: translate(16.85rem,0); }
+  62.5% { transform: translate(11.92rem,-3.33rem) scale(.85); opacity: 1; }
+  66%, 84% { opacity: 0; }
+  75% { transform: translate(0,-4.7rem) scale(.65); }
+  87.5% { transform: translate(-11.92rem,-3.33rem) scale(.85); opacity: 1; }
+}
+.meteor {
+  position: absolute;
+  width: 6rem;
+  height: .09rem;
+  left: 57%;
+  top: 0;
+  background: linear-gradient(90deg,#fff,#9accff8c,transparent);
+  opacity: 0;
+  animation: meteor-pass 8s linear -1.3s infinite;
+}
+@keyframes meteor-pass {
+  0% { transform: translate(0,-1rem) rotate(-24deg); }
+  6% { opacity: 1; }
+  16%, 100% { opacity: 0; transform: translate(-13rem,4.8rem) rotate(-24deg); }
+}
 .starlight i {
   position: absolute;
   left: 38.3%;
@@ -3248,6 +2994,21 @@
   inset: 13.8% 23.4% 66.2%;
   background: repeating-linear-gradient(#4e7cca17 0 1px, transparent 1px 3px);
 }
+.pavement { transform: translate(320px,271px); animation: walk-home 25s linear -8.8s infinite; }
+@keyframes walk-home {
+  from { transform: translate(-75px,271px); }
+  to { transform: translate(852px,271px); }
+}
+.step-front, .step-back {
+  transform-origin: 0 -19px;
+  animation: stride .54s ease-in-out infinite alternate;
+}
+.step-back { animation-delay: -.54s; }
+@keyframes stride { from { transform: rotate(-25deg); } to { transform: rotate(25deg); } }
+.umbrella-bob { animation: footfall .54s steps(3) infinite; }
+.pup { animation: footfall .27s steps(3) infinite; }
+.pup .step-back { transform-origin: 45px -6px; animation-duration: .27s; }
+@keyframes footfall { 50% { transform: translateY(-2px); } }
 .neon-icons { filter: drop-shadow(0 0 3px #ff77598c); }
 .steam { animation: steam 3.2s ease-in-out infinite; }
 .shop-star { animation: slowThemeBreath 3s steps(4) infinite; }
@@ -3318,6 +3079,49 @@
 }
 .theme-airmail .scene { background: #83d8eb url("/scenes/airmail.webp") center/cover; }
 .theme-airmail .scene > svg { position: relative; z-index: 1; }
+.zeppelin {
+  position: absolute;
+  top: 3.7%;
+  left: 40%;
+  width: 56%;
+  aspect-ratio: 2;
+  background: url("/scenes/zeppelin.webp") center/contain no-repeat;
+  animation: airship-cruise 17s ease-in-out infinite;
+}
+@keyframes airship-cruise {
+  0%, 100% { transform: translate(1.2rem,-.34rem) rotate(-1deg); }
+  29% { transform: translate(-.32rem,.77rem) rotate(-2.8deg); }
+  61% { transform: translate(-1.6rem,-.4rem) rotate(1.5deg) scale(.96); }
+  83% { transform: translate(-.38rem,.5rem) rotate(1deg); }
+}
+.brass-glint {
+  position: absolute;
+  top: 32.5%;
+  left: 2.45%;
+  width: 1.4rem;
+  height: 1.4rem;
+  background: #fffdec;
+  clip-path: polygon(50% 0,57% 43%,100% 50%,57% 57%,50% 100%,43% 57%,0 50%,43% 43%);
+  margin: -.7rem;
+}
+.theme-airmail .g-rail:not(.is-active) {
+  background: none;
+  opacity: 1;
+  bottom: 3.4rem;
+}
+.theme-airmail .g-rail:not(.is-active) .g-rail-fill { visibility: hidden; }
+.theme-airmail[data-music=true] .g-rail:not(.is-active) { opacity: 0; }
+.theme-airmail:not(.no-dock) .g-rail:not(.is-active) { bottom: 5.3rem; }
+.theme-airmail .g-rail:not(.is-active) .mail-plane {
+  width: 4.2rem;
+  animation: mail-flight 14s linear -5s infinite;
+}
+@keyframes mail-flight {
+  0% { transform: translate(-13rem,0) rotate(5deg); }
+  33% { transform: translate(4rem,-3.6rem) rotate(-11deg); }
+  62% { transform: translate(24rem,-.15rem) rotate(5deg); }
+  100% { transform: translate(46rem,-6rem) rotate(-13deg); }
+}
 .brass-glint, .beacon {
   opacity: 0;
   animation: sunflash 8s ease-in-out infinite;
@@ -3378,7 +3182,7 @@
   width: 3.05rem;
   transform: translate(-50%, -50%) rotate(-5deg);
 }
-.theme-airmail .is-active .propeller {
+.theme-airmail .propeller {
   transform-box: view-box;
   transform-origin: 50px 15px;
   animation: propeller .17s linear infinite alternate;
@@ -3393,6 +3197,22 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .voyage .shoal, .voyage .bubbles, .voyage .starlight i, .theme-tape[data-music=true] .hub,
-  .steam, .shop-star, .drizzle, .puddles ellipse, .brass-glint, .beacon, .theme-airmail .is-active .propeller { animation: none; }
+  .eclipse-orbit i, .eclipse-orbit i::before, .lift-up, .lift-down, .alpine-snow, .scope-line, .ions,
+  .crane-flight, .crane-wing, .boat-passage, .gentle-boat, .silk-falls, .ripples path,
+  .platform-train, .opera-strobe-ring, .opera-vinyl-spin, .opera-strobe-dot,
+  .theme-mcintosh[data-music] .mc-needle, .mc-spectrum i,
+  .humpback, .humpback i, .sunbeams, .desert-balloon, .theme-mesa .g-rail:not(.is-active) .g-cursor-carrier,
+  .cassette .hub, .cassette .spool-glint, .tape-pack, .take-up .tape-pack,
+  .moon-path, .meteor, .pavement, .step-front, .step-back, .umbrella-bob, .pup,
+  .zeppelin, .theme-airmail .g-rail:not(.is-active) .mail-plane,
+  .asphalt, .asphalt::after, .road-posts, .coupe, .coachwork, .spokes,
+  .lantern-ray, .lantern-glow, .moon-wake path, .coaster, .sailboat,
+  .voyage .shoal, .voyage .bubbles, .voyage .starlight i,
+  .steam, .shop-star, .drizzle, .puddles ellipse, .brass-glint, .beacon, .theme-airmail .propeller { animation: none; }
+  .theme-mesa .g-rail:not(.is-active) .streamliner { left: 58%; }
+  .eclipse-orbit i { transform: translateX(18.5rem); }
+  .eclipse-orbit i + i { transform: translateX(-18.5rem); }
+  .moon-path { transform: translate(-14rem,3rem); }
+  .moon-path.ice { transform: translate(10rem,-4rem); }
+  .mc-spectrum i:nth-child(odd) { transform: scaleY(.55); }
 }

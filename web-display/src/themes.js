@@ -36,8 +36,8 @@ const LANGE_TICKS = (() => {
     const x2 = (120 + 104 * Math.cos(rad)).toFixed(1);
     const y2 = (120 + 104 * Math.sin(rad)).toFixed(1);
     out += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${
-      major ? "#D4AE5E" : "rgba(212,174,94,0.36)"
-    }" stroke-width="${major ? "1.8" : "0.9"}" stroke-linecap="round"/>`;
+      major ? "#ffe7b2" : "rgba(255,226,182,0.86)"
+    }" stroke-width="${major ? "2.5" : "0.85"}" stroke-linecap="round"/>`;
   }
   return out;
 })();
@@ -52,20 +52,6 @@ const LEICA_TICKS = (() => {
     out += `<line x1="${x}" y1="${14 - h}" x2="${x}" y2="14" stroke="${
       major ? "rgba(244,244,244,0.7)" : "rgba(191,193,194,0.3)"
     }" stroke-width="${major ? "1.2" : "0.8"}"/>`;
-  }
-  return out;
-})();
-
-const DECO_RAYS = (() => {
-  let out = "";
-  for (let i = 0; i < 24; i += 1) {
-    const rad = (i * 15 * Math.PI) / 180;
-    const x2 = (800 + 820 * Math.cos(rad)).toFixed(1);
-    const y2 = (360 + 820 * Math.sin(rad)).toFixed(1);
-    const major = i % 2 === 0;
-    out += `<line x1="800" y1="360" x2="${x2}" y2="${y2}" stroke="#E4C06F" stroke-width="${
-      major ? "1.3" : "0.7"
-    }" opacity="${major ? "0.22" : "0.1"}"/>`;
   }
   return out;
 })();
@@ -166,6 +152,68 @@ function dockHTML(extraClass = "") {
     </section>`;
 }
 
+// 环绕灵动岛的两颗伴星沿倾斜的椭圆轨道运行。
+function eclipseScene() {
+  return `<div class="eclipse-track" aria-hidden="true">
+    <div class="eclipse-orbit"><i></i><i></i></div>
+  </div>`;
+}
+
+// 玻璃示波窗内两条周期不同的波形在刻度下向左流动。
+function tubeScope() {
+  return `<svg viewBox="0 0 800 58" class="tube-scope" aria-hidden="true">
+    <defs>
+      <pattern id="phosphor" width="200" height="58" patternUnits="userSpaceOnUse">
+        <path d="M0 29Q9 29 15 24T28 29T40 29L50 29L58 20L63 42L71 6L78 50L86 19L93 34L99 29Q106 29 115 21T133 29T152 29T174 29T189 29H200"
+          fill="none" stroke="#ffaa58" stroke-width="1.5" stroke-linejoin="round"/>
+      </pattern>
+    </defs>
+    <path d="M0 10H800M0 48H800" stroke="#ffae65" stroke-width="5" stroke-dasharray="1 9" opacity=".3"/>
+    <path d="M0 29H800" stroke="#fd9730" stroke-dasharray="2 3" opacity=".25"/>
+    <g fill="url(#phosphor)">
+      <rect class="scope-line" width="1000" height="58"/>
+      <rect class="scope-line echo" width="1000" height="58"/>
+    </g>
+  </svg>`;
+}
+
+// 车站翻页牌上方的电车独立于翻页组件，不占用歌词空间。
+function stationExpress() {
+  return `<svg viewBox="0 0 800 40" preserveAspectRatio="none" class="sf-express" aria-hidden="true">
+    <defs>
+      <linearGradient id="aluminium" x2="0" y2="1">
+        <stop stop-color="#c8c7be"/><stop offset=".35" stop-color="#94999e"/><stop offset=".8" stop-color="#dedacc"/><stop offset="1" stop-color="#676664"/>
+      </linearGradient>
+      <g id="carriage">
+        <rect x="2" y="15" width="98" height="17" rx="2" fill="url(#aluminium)"/>
+        <path d="M2 18h98v7H2Z" fill="#202731"/>
+        <path d="M14 21.5h75" stroke="#ffd490" stroke-width="4" stroke-dasharray="7 3"/>
+        <path d="M2 27h98" stroke="#e65222" stroke-width="2.5"/>
+        <path d="M7 17v14M95 17v14" stroke="#56585a" stroke-width="3"/>
+        <path d="M9 33h15m53 0h15" stroke="#444851" stroke-width="4"/>
+      </g>
+      <g id="driver-cab">
+        <path d="M0 31V15H68Q80 15 88 22L100 29V32H0Z" fill="url(#aluminium)"/>
+        <path d="M0 18H55V25H0ZM69 18H80L88 24H76Z" fill="#1d2630"/>
+        <path d="M3 21h50" stroke="#ffda99" stroke-width="4" stroke-dasharray="7 3"/>
+        <path d="M0 27H69L90 30H100" stroke="#f2581f" stroke-width="2.5" fill="none"/>
+        <path d="M11 33h14m40 0h15" stroke="#41464a" stroke-width="4"/>
+      </g>
+    </defs>
+    <path stroke="#858c95" opacity=".38" d="M0 5H800M0 36H800"/>
+    <path stroke="#e4652c" stroke-dasharray="2 38" stroke-width="2" d="M0 38H800"/>
+    <g class="platform-train">
+      <use href="#driver-cab" transform="translate(100 0) scale(-1 1)"/>
+      <use href="#carriage" x="100"/><use href="#carriage" x="201"/><use href="#carriage" x="302"/>
+      <use href="#driver-cab" x="404"/>
+      <path d="M114 15l12-6-7-4h12m219 10 12-6-7-4h12" stroke="#a39a8c" fill="none"/>
+      <path d="M500 28h6" stroke="#fff5cf" stroke-width="2"/>
+      <path d="M504 27l57-6v13l-57-4Z" fill="#ffeab2" opacity=".12"/>
+      <circle cx="4" cy="28" r="1.5" fill="#ff3d14"/>
+    </g>
+  </svg>`;
+}
+
 /** 单支物理光学级 IN-18 真空辉光电子管 SVG（含幽灵阴极叠层与拉丝黄铜法兰） */
 function buildIN18Tube(slotAttr, uid, small = false) {
   return `
@@ -204,6 +252,10 @@ function buildIN18Tube(slotAttr, uid, small = false) {
         <text x="40" y="106" text-anchor="middle" font-size="68" class="in18-ghost">8</text>
         <text x="41" y="104" text-anchor="middle" font-size="66" class="in18-ghost" opacity="0.62">3</text>
         <text x="40" y="106" text-anchor="middle" font-size="68" class="in18-glow" ${slotAttr}>0</text>
+        <g class="ions" fill="#ffdbae">
+          <circle cx="24" cy="131" r="1.4"/><circle cx="58" cy="92" r="1"/><circle cx="54" cy="113" r=".85"/>
+          <circle cx="27" cy="110" r=".8"/><circle cx="50" cy="133" r="1.3"/><circle cx="21" cy="87" r="1"/>
+        </g>
         <rect x="14" y="34" width="52" height="104" fill="url(#ms_${uid})"/>
         <path d="M12 42 C12 20, 24 12, 40 12 C56 12, 68 20, 68 42 L68 142 L12 142 Z" fill="url(#gl_${uid})"/>
         <path d="M19 38 C19 26, 25 20, 31 18" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="1.8" stroke-linecap="round"/>
@@ -351,11 +403,13 @@ function buildOperaTurntableSVG() {
       <text x="237" y="226" text-anchor="middle" font-size="7.2" fill="#D9B36C" letter-spacing="0.8" font-family="ui-monospace, Consolas, monospace">33⅓</text>
       <!-- 铝镁频闪转盘基圈 -->
       <circle cx="122" cy="130" r="108" fill="#1A1210" stroke="url(#opgd)" stroke-width="2" />
-      ${VINYL_STROBE_DOTS}
+      <g class="opera-strobe-ring">${VINYL_STROBE_DOTS}</g>
       <!-- 12 寸立体沟槽黑胶唱片 -->
       <g class="opera-vinyl-spin">
         <circle cx="122" cy="130" r="100" fill="#08080A" stroke="rgba(255,235,205,0.16)" stroke-width="0.9" />
         ${VINYL_GROOVES}
+        <path d="M51 104a76 76 0 0 1 22-31m-32 45a82 82 0 0 1 43-61m92 106a63 63 0 0 1-27 24" stroke="#fff0c8" opacity=".2" fill="none"/>
+        <path d="M77 58a85 85 0 0 1 86 0m-29 124a53 53 0 0 1-32-3" stroke="#b39a85" stroke-dasharray="1 3" fill="none"/>
         <!-- 勃艮第天鹅绒金边中心标 -->
         <circle cx="122" cy="130" r="35" fill="url(#vlb)" stroke="#DFBA70" stroke-width="1.4" />
         <circle cx="122" cy="130" r="28" fill="none" stroke="rgba(248,239,224,0.34)" stroke-width="0.7" stroke-dasharray="3 2.5" />
@@ -391,61 +445,175 @@ function buildOperaTurntableSVG() {
     </svg>`;
 }
 
-/** 朗格精密月相表盘 SVG（三针由纯 CSS keyframes + 精准负 delay 驱动，0 JS 轮询） */
+// 指针以星盘中央为轴，角度仍由原有时钟同步。
 function buildLangeDialSVG() {
-  return `
-    <svg viewBox="0 0 240 240" class="lange-dial-svg">
+  return `<svg viewBox="0 0 800 360" aria-hidden="true">
+    <defs>
+      <linearGradient id="cab-lacquer" x2="0" y2="1">
+        <stop stop-color="#f87f48"/><stop offset=".5" stop-color="#b03527"/><stop offset="1" stop-color="#631720"/>
+      </linearGradient>
+      <g id="cable-cabin">
+        <path d="M-6 1.4 6-1.4M2 0-4 7v5" stroke="#071425" stroke-width="2" fill="none"/>
+        <path d="M-13 14Q-11 10 0 10T13 14L15 30 9 35H-10L-15 30Z" fill="url(#cab-lacquer)" stroke="#081224"/>
+        <path d="M-12 16H11L13 26H-13Z" fill="#ffcd7e" stroke="#522d2a" stroke-width="1.5"/>
+        <path d="M-15 28H15M-10 12H9" stroke="#ffdfae"/>
+        <path d="M-7 15v12m9-12v12m5-12 1 12M-9 34h17" stroke="#282030" stroke-width="1.5"/>
+        <path d="M-11 27v-4q2-7 4 0v4m5 0v-5q2-6 4 0v5" fill="#63382e"/>
+      </g>
+      <pattern id="alpine-flakes" width="142" height="106" patternUnits="userSpaceOnUse" fill="#deedff">
+        <circle cx="6" cy="12" r=".8"/><circle cx="85" cy="52" r="1.2"/><circle cx="129" cy="27" r=".9"/>
+        <circle cx="42" cy="69" r="1.15"/><circle cx="103" cy="90" r=".75"/><circle cx="40" cy="26" r=".65"/>
+      </pattern>
+    </defs>
+    <clipPath id="ski-slope"><path d="M167 3H800V360H167V335A166 166 0 0 0 167 3Z"/></clipPath>
+    <g class="ski-lift" clip-path="url(#ski-slope)">
+      <path stroke="#070c1f" stroke-width="1.4" d="M288 248 810 130M288 254 810 136"/>
+      <path stroke="#e7f3ff" opacity=".45" stroke-width=".65" d="M288 247 810 129"/>
+      <g class="lift-up"><use href="#cable-cabin"/></g>
+      <g class="lift-down"><use href="#cable-cabin" transform="scale(.78)"/></g>
+    </g>
+    <path class="alpine-snow" fill="url(#alpine-flakes)" opacity=".57" d="M295-106H970V360H295Z"/>
+  </svg>
+  <svg viewBox="0 0 240 240" class="lange-dial-svg" aria-hidden="true">
+    <defs>
+      <linearGradient id="polish">
+        <stop stop-color="#be7541"/><stop offset=".48" stop-color="#fff4d9"/>
+        <stop offset=".5" stop-color="#e39c62"/><stop offset="1" stop-color="#8b502e"/>
+      </linearGradient>
+    </defs>
+    <circle cx="120" cy="120" r="106" fill="none" stroke="#e9c58f" stroke-width=".55"/>
+    ${LANGE_TICKS}
+    <g font-family="Georgia,serif" font-size="13" text-anchor="middle" fill="#ffe4b7" stroke="#08112c" stroke-width="1.8" paint-order="stroke">
+      <text x="120" y="46">XII</text><text x="198" y="125">III</text><text x="42" y="125">IX</text>
+    </g>
+    <g stroke="#20131c" stroke-width=".8" fill="url(#polish)">
+      <g class="lange-hand" data-lange-hand="h">
+        <path d="M120 51l4.6 17-2.2 55-2.4 11-2.4-11-2.2-55Z"/>
+        <path fill="#ffefcf" stroke="none" d="M120 60l2.3 9-2.3 39-2.3-39Z"/>
+      </g>
+      <g class="lange-hand" data-lange-hand="m">
+        <path d="M120 25l3.4 16-1.7 87-1.7 9-1.7-9-1.7-87Z"/>
+        <path stroke="#fff5d7" d="M120 38v64"/>
+      </g>
+    </g>
+    <g class="lange-hand" data-lange-hand="s" stroke="#ffb170" fill="none">
+      <path d="M120 16v126m0 7v4"/>
+      <circle cx="120" cy="145.5" r="3.5" stroke-width="1.6"/>
+    </g>
+    <circle cx="120" cy="120" r="5" fill="url(#polish)" stroke="#301820"/>
+    <circle cx="120" cy="120" r="2.2" fill="#0c1a34" stroke="#f7c797"/>
+  </svg>`;
+}
+
+function riverScene() {
+  return `<div class="river-inscription" aria-hidden="true">山水有清音</div>
+    <svg class="river-light" viewBox="0 0 800 360" aria-hidden="true">
       <defs>
-        <radialGradient id="ldial" cx="45%" cy="38%" r="62%">
-          <stop offset="0%" stop-color="#11362c" />
-          <stop offset="60%" stop-color="#071b16" />
-          <stop offset="100%" stop-color="#030a08" />
-        </radialGradient>
-        <linearGradient id="lbezel" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#e7ca84" />
-          <stop offset="45%" stop-color="#9e7830" />
-          <stop offset="100%" stop-color="#533d15" />
-        </linearGradient>
-        <clipPath id="lmoon">
-          <path d="M84 166 A36 36 0 0 1 156 166 A20 20 0 0 0 134 168 A20 20 0 0 0 106 168 A20 20 0 0 0 84 166 Z" />
-        </clipPath>
+        <g id="silk-crane">
+          <path d="M3 2 32 10M5 2 30 12" fill="none" stroke="#59452f" stroke-width=".8"/>
+          <path d="M2 0Q-7 1-19-6L-27-5-23-8Q-19-10-11-5L0-3Z" fill="#283434"/>
+          <path d="M-18-7Q-7-2 3-3L14 2Q0 6-7 0Z" fill="#fffae5" stroke="#ae896a" stroke-width=".6"/>
+          <path d="M-22-8h4" stroke="#b72d19" stroke-width="2"/>
+          <g class="crane-wing">
+            <path d="M-5 1Q0-12 12-15L28-28 25-20 29-23 24-15 27-17 20-9 22-9Q13 0 3 1Z" fill="#fffae9" stroke="#bd9b76" stroke-width=".55"/>
+            <path d="M1 1Q10-4 14-10l-2 6 7-3-4 4 5-1-5 3 4 1-9 2Z" fill="#353538"/>
+            <path d="M8-8 24-21M12-8 23-16M14-6 21-11" stroke="#bd9673" stroke-width=".6"/>
+          </g>
+        </g>
+        <g id="reed-boat">
+          <path d="M-31-6Q0-2 32-6L24 0H-22Z" fill="#80502e" stroke="#49331d"/>
+          <path d="M-25-3H27" stroke="#d69750"/>
+          <path d="M-20-6Q-18-19-13-19H3Q9-19 10-5Z" fill="#c78c46" stroke="#815526" stroke-width=".8"/>
+          <path d="M0-5Q1-16 5-17 9-13 9-5Z" fill="#503720"/>
+          <path d="m-17-7 4-11m1 11 4-11m1 11 4-11m1 11 4-11" stroke="#926337" stroke-width=".7"/>
+          <path d="M12-5Q10-11 17-16L20-14 21-10 26-9 24-7Z" fill="#f5edd4" stroke="#74523a" stroke-width=".8"/>
+          <circle cx="18" cy="-18" r="2.6" fill="#533829"/>
+          <path d="M12-19 17-23 24-19Z" fill="#80572a"/>
+          <path d="M21-9Q38-22 56-23L55 1" fill="none" stroke="#796039" stroke-width=".65"/>
+        </g>
       </defs>
-      <circle cx="120" cy="120" r="115" fill="none" stroke="url(#lbezel)" stroke-width="2.4" />
-      <circle cx="120" cy="120" r="111" fill="url(#ldial)" stroke="rgba(198,155,60,0.22)" stroke-width="0.8" />
-      <circle cx="120" cy="120" r="88" fill="none" stroke="rgba(198,155,60,0.14)" stroke-width="0.7" />
-      <circle cx="120" cy="120" r="64" fill="none" stroke="rgba(198,155,60,0.08)" stroke-width="0.6" />
-      ${LANGE_TICKS}
-      <text x="120" y="45" text-anchor="middle" font-size="11" fill="#E3C787" class="clock-serif-text" letter-spacing="1">XII</text>
-      <text x="197" y="124" text-anchor="middle" font-size="10" fill="#C69B3C" class="clock-serif-text">III</text>
-      <text x="43" y="124" text-anchor="middle" font-size="10" fill="#C69B3C" class="clock-serif-text">IX</text>
-      <g clip-path="url(#lmoon)">
-        <rect x="80" y="128" width="80" height="48" fill="#091933" />
-        <circle cx="101" cy="146" r="1.1" fill="#f3dca0" />
-        <circle cx="137" cy="144" r="1" fill="#f3dca0" />
-        <circle cx="144" cy="155" r="0.9" fill="#d8e3f5" />
-        <circle cx="95" cy="156" r="0.8" fill="#d8e3f5" />
-        <circle cx="120" cy="150" r="11" fill="#e5bf67" />
-        <circle cx="125" cy="147" r="9.5" fill="#091933" />
+      <g class="crane-flight">
+        <use href="#silk-crane"/><use href="#silk-crane" transform="translate(60 12) scale(.76)"/>
       </g>
-      <path d="M84 166 A36 36 0 0 1 156 166" fill="none" stroke="rgba(212,174,94,0.52)" stroke-width="1" />
-      <g class="lange-hand lange-hand-h" data-lange-hand="h">
-        <polygon points="120,62 123.5,120 120,130 116.5,120" fill="#F4EADE" stroke="#9e7830" stroke-width="0.6"/>
+      <g class="boat-passage">
+        <g class="gentle-boat">
+          <use href="#reed-boat"/>
+          <use href="#reed-boat" transform="translate(0 3) scale(1 -.52)" opacity=".28"/>
+        </g>
+        <path d="M-65 4H-5m-45 3H-9M15 3h23m-61 7h30" fill="none" stroke="#ffe6a5" stroke-width="1.1"/>
       </g>
-      <g class="lange-hand lange-hand-m" data-lange-hand="m">
-        <polygon points="120,38 122.6,120 120,134 117.4,120" fill="#F4EADE" stroke="#9e7830" stroke-width="0.5"/>
+      <path class="silk-falls" stroke="#fffae0" fill="none" stroke-width="1.4" stroke-dasharray="7 14 3 13" d="M100 202q9 10 6 36t-6 32M110 207q9 17-2 50M120 298l16 24"/>
+      <g class="ripples" stroke="#fff0a6" stroke-linecap="round" fill="none">
+        <path d="M260 314h11m7 0h3m-42 18h9m26 4h21m9 0h4m154-33h33m9 0h5M503 323h9m-5 13h19m-66 8h15"/>
+        <path d="M300 301h7m5 0h18m-40 20h11m17 21h23m79-31h21m5 0h7m-10 18h12m46-16h13m-93 37h26"/>
       </g>
-      <g class="lange-hand lange-hand-s" data-lange-hand="s">
-        <line x1="120" y1="142" x2="120" y2="30" stroke="#C69B3C" stroke-width="1.2" stroke-linecap="round"/>
-        <circle cx="120" cy="136" r="2.2" fill="#C69B3C"/>
-      </g>
-      <circle cx="120" cy="120" r="4.2" fill="#C69B3C" stroke="#071b16" stroke-width="1.2"/>
-      <circle cx="120" cy="120" r="1.4" fill="#FFF3D2"/>
     </svg>`;
+}
+
+function viewfinderScene() {
+  return `<div class="asphalt" aria-hidden="true"></div>
+  <div class="road-posts" aria-hidden="true"></div>
+  <div class="coupe" aria-hidden="true">
+    <div class="coachwork">
+      <svg viewBox="0 0 336 112">
+        <path fill="#202328" opacity=".83" d="M166 39q-2-5 1-6l4 1 10 2 6-2v-2l-2-.5-.5-2.5-1.2-.4 1.7-3q.6-6 6-5.7 7 1 4 9l-1.3 3q3.5 2 5.5 7Z"/>
+        <path d="m165 32 5 8m15-14 4-.3m-3 8 4 1" fill="none" stroke="#0b0e13" stroke-width="1.2"/>
+        <path fill="#cbd9e3" opacity=".19" d="m158 38 23-19h15l-15 10Zm38-1 18-15-3 9Z"/>
+      </svg>
+      <i class="spokes"></i><i class="spokes rear"></i>
+    </div>
+  </div>
+  <svg class="finder" viewBox="0 0 800 360" aria-hidden="true" fill="none">
+    <path stroke="#1c1d1e" d="M26 51V25H52M398 25h4M748 25h26v26M400 25v7"/>
+    <path stroke="#fff" d="M26 309v26h26M748 335h26v-26M400 328v7"/>
+    <path stroke="#fff" opacity=".85" d="M396 180h8m-4-4v8"/>
+    <circle cx="52" cy="49" r="5.2" fill="#cf251f"/>
+  </svg>
+  <div class="film-stock" aria-hidden="true">M &nbsp; / &nbsp; 50 mm</div>
+  <div class="film-time" data-track-time></div>`;
+}
+
+function lighthouseScene() {
+  return `<svg viewBox="0 0 800 360" aria-hidden="true">
+    <defs>
+      <linearGradient id="lantern-ray">
+        <stop stop-color="#fff8d6" stop-opacity="0"/><stop offset=".72" stop-color="#ffe1ad" stop-opacity=".26"/>
+        <stop offset="1" stop-color="#fff3cc" stop-opacity=".85"/>
+      </linearGradient>
+      <radialGradient id="lantern-glow">
+        <stop stop-color="#fffde6"/><stop offset=".19" stop-color="#ffcf7b" stop-opacity=".7"/>
+        <stop offset="1" stop-color="#ffb151" stop-opacity="0"/>
+      </radialGradient>
+    </defs>
+    <path class="lantern-ray" d="M686 80 328 154 347 233 686 84Z" fill="url(#lantern-ray)"/>
+    <g class="lantern-glow">
+      <circle cx="686" cy="82" r="26" fill="url(#lantern-glow)"/>
+      <path fill="#fff7cf" d="m686 68 1.1 13 23 1-23 1-1.1 13-1.1-13-23-1 23-1Z"/>
+    </g>
+    <g class="moon-wake" fill="none" stroke="#fff7d2" stroke-linecap="round">
+      <path d="M448 234h21m9 1h8m-55 8h14m7 2h23m-65 12h12m9 0h26m6-2h18m-46 15h18m15 5h13m-81 4h17m28 8h17m4-1h18"/>
+      <path d="M462 240h20m-53 12h6m15-3h16m-48 19h18m26-3h20m-50 17h36m-16 13h14m7 4h20m-99 7h12m27-2h23m-29 16h18m6-3h39m-75 21h24m8 2h17"/>
+    </g>
+    <g class="coaster">
+      <g class="sailboat">
+        <path d="M-27 3Q0 1 26 3L12 5H-20Z" fill="#d6ecf3" opacity=".54"/>
+        <path d="M-3-34V0M-18-2-3-30 16-3" stroke="#172c43" stroke-width=".65" fill="none"/>
+        <path d="M-4-29Q-6-17-16-4L-4-5ZM-1-33Q2-18 14-6L-1-4Z" fill="#faebca"/>
+        <path d="M-1-33Q2-18 14-6L9-5Q0-17-1-33ZM-5-23-6-5-11-5Z" fill="#d9b797"/>
+        <path d="m0-16 6-.5m-6 6 10-1m-18-1h4m-5 10-2-4m8 4h9l1 2" stroke="#745845" stroke-width=".5" fill="none"/>
+        <path d="M-3-34l-9 2 9 1Z" fill="#ec6839"/>
+        <path d="M-19-3Q-4-1 20-3L15 2H-13Z" fill="#0c1e35" stroke="#f7d8a9" stroke-width=".5"/>
+        <path d="M-9 6H8m-14 3H4m-11 3h11m-8 4h5m-9-3h-4m5 1h2M-25 5h-9m-4 1h-5" stroke="#fce8c5" opacity=".48"/>
+      </g>
+    </g>
+  </svg>`;
 }
 
 // 近景鱼群与气泡独立于水下远景缓慢移动。
 function whaleScene() {
-  return `<svg viewBox="0 0 800 360" aria-hidden="true">
+  return `<div class="humpback" aria-hidden="true"><i></i></div>
+  <svg class="ocean-current" viewBox="0 0 800 360" aria-hidden="true">
+    <path class="sunbeams" fill="#a9ffef" opacity=".09" d="M562 0 275 336 523 0ZM636 0 439 305 622 0ZM689 0 585 225 657 0Z"/>
     <defs>
       <path id="shoal" d="M0 0q5-3 11 0l4-2-1 2 1 2-4-2Q5 3 0 0" fill="#86cdd0"/>
     </defs>
@@ -476,6 +644,12 @@ function mesaScene() {
         <path stroke="#241221" stroke-width="2" d="M0 0V5"/>
       </pattern>
     </defs>
+    <g class="desert-balloon">
+      <path d="M-5 12C-38-21 33-27 5 12Z" fill="#9c3321" stroke="#4e1c24" stroke-width="1.1"/>
+      <path d="M-2 12Q-14-15-2-15L1-15Q13-15 2 12Z" fill="#ffcd77"/>
+      <path d="M-5 12l3 7h4l3-7M-5 11H5" stroke="#4e1c24" fill="none"/>
+      <path fill="#391725" d="M-3 16h6l-1 5h-4Z"/>
+    </g>
     <path fill="url(#arch)" d="M0 246H800V360H0Z"/>
     <path fill="#1d1320" d="M0 239H800V241H0ZM0 244H800V249H0Z"/>
     <path fill="url(#ties)" d="M0 241H800V244H0Z"/>
@@ -513,11 +687,12 @@ function trainScene() {
     <path fill="#ffdb93" d="M166 7h38l5-4h10l8 10 10 3-21-1-15-4h-35Zm0 8h32l16 3 25 1v2h-26l-16-3h-31Z"/>
     <path fill="#271623" d="M168 4h29v3h-29Zm40 2h5v6h-5Zm7 0h4l5 6h-9Z"/>
     <path stroke="#331921" stroke-width="5" stroke-dasharray="2 1" d="M170 11h27"/>
+    <path d="M237 16 294 9V25L237 17Z" fill="#fff7b1" opacity=".26"/>
     <circle cx="237" cy="16.5" r="2.1" fill="#fffbc9"/>
   </svg>`;
 }
 
-// 外壳、磁带和玻璃分层，转动时只有两枚齿轮需要重绘。
+// 将磁带卷、转轴和玻璃反光分层，以便各自运动。
 function cassetteScene() {
   return `<svg class="cassette" viewBox="0 0 800 360" aria-hidden="true">
     <defs>
@@ -593,15 +768,17 @@ function cassetteScene() {
     <rect x="187" y="122" width="426" height="106" rx="53" fill="#151315" stroke="url(#metal)" stroke-width="2"/>
     <g clip-path="url(#window)">
       <rect x="193" y="128" width="414" height="94" fill="#776859"/>
-      ${[245,555].map((x,i)=>`<g transform="translate(${x} 175)">
-        <circle r="${i ? 113 : 144}" fill="url(#winding)"/>
-        <g fill="none" stroke="#e8b180" stroke-width=".55" opacity=".16">
-          ${Array.from({length:i?23:33},(_,n)=>`<circle r="${44+n*3}"/>`).join("")}
+      ${[245,555].map((x,i)=>`<g class="${i ? "take-up" : "supply"}" transform="translate(${x} 175)">
+        <g class="tape-pack">
+          <circle r="${i ? 113 : 144}" fill="url(#winding)"/>
+          <g fill="none" stroke="#e8b180" stroke-width=".55" opacity=".16">
+            ${Array.from({length:i?23:33},(_,n)=>`<circle r="${44+n*3}"/>`).join("")}
+          </g>
         </g>
         <g class="hub"><use href="#reel"/></g>
       </g>`).join("")}
       <rect x="193" y="128" width="414" height="94" fill="url(#glass)"/>
-      <path fill="#fff" opacity=".045" d="M320 127h61l-52 96h-61zm70 0h12l-52 96h-12zM553 127h19l-52 96h-19z"/>
+      <path class="spool-glint" fill="#fff" opacity=".045" d="M320 127h61l-52 96h-61zm70 0h12l-52 96h-12zM553 127h19l-52 96h-19z"/>
       <path stroke="#f0e6ce" stroke-width="1.2" d="${Array.from({length:21},(_,i)=>`M${310+i*9} 171v${i%5?8:17}`).join("")}"/>
       <g fill="#ffebc8" text-anchor="middle" font-size="10" font-family="monospace">
         <text x="310" y="163">0</text><text x="400" y="163">50</text><text x="490" y="163">100</text>
@@ -626,6 +803,35 @@ function rainshopScene() {
       <pattern id="drizzle" patternUnits="userSpaceOnUse" width="233" height="149">
         <path stroke="#d5edff" stroke-width=".7" d="M6 14v8m17 63v9m14-55v15m25 51v6m11-90v11m13 104v6m12-68v7m11-48v13m15 41v14m24-39v8m18-58v14m9 96v12m14-74v8m14-24v14m17 52v15"/>
       </pattern>
+      <g id="night-walk" shape-rendering="crispEdges">
+        <g fill="#15142d">
+          <path class="step-front" d="M-6-22H0V-5H4V0H-6Z"/>
+          <path class="step-back" d="M0-22H6V-5H10V0H0Z"/>
+        </g>
+        <g class="umbrella-bob">
+          <path d="M0-25q22 35 45 12" stroke="#402446" stroke-width="1.6" fill="none"/>
+          <path fill="#2c1831" d="M-9-42H5V-35H9V-22H13V-15H-14V-31H-9Z"/>
+          <path fill="#ce5722" d="M-8-39H4V-32H7V-22H10V-17H-12V-26H-8Z"/>
+          <path fill="#ffc345" d="M-5-37H4V-30H9V-25H3V-23H6V-18H-7V-24H-5Z"/>
+          <path fill="#771e3c" d="M-14-35H-5V-20H-15V-33Z"/>
+          <path fill="#e3544d" d="M-13-33H-8V-27H-14V-31Z"/>
+          <path fill="#16152c" d="M-9-49H5V-44H9V-38H4V-35H-8Z"/>
+          <path fill="#ffaf75" d="M0-45H6V-42H9V-40H5V-37H0Z"/>
+          <path stroke="#4f192d" stroke-width="2" d="M8-74V-27"/>
+          <path fill="#ffcf86" d="M6-31H12V-27H6Z"/>
+          <path fill="#751938" d="M-25-50V-55H-22V-60H-17V-64H-10V-67H0V-70H16V-67H26V-64H33V-60H38V-55H41V-50Z"/>
+          <path fill="#ed3744" d="M-23-53V-56H-20V-60H-15V-63H-8V-66H2V-68H16V-66H25V-63H31V-60H36V-55H39V-53Z"/>
+          <path fill="#ff9754" d="M-9-53V-59H-6V-63H0V-66H9V-63H5V-59H3V-53Z"/>
+          <path fill="#bd1c40" d="M11-67H14V-64H20V-61H24V-57H26V-53H20V-59H17V-63H11Z"/>
+          <path stroke="#ffbaa0" stroke-width="2" d="M-24-53H40M-19-60H-14M24-64H30"/>
+        </g>
+        <g class="pup">
+          <path fill="#251832" d="M33-11H49V-17H52V-14H58V-10H62V-7H55V-3H34V-7H30V-14H33Z"/>
+          <path fill="#d77732" d="M37-10H49V-12H53V-8H56V-6H37ZM30-14H33V-10H30Z"/>
+          <path fill="#ffe6be" d="M55-10H60V-8H55ZM45-7H53V-5H45Z"/>
+          <path class="step-back" fill="#1b1229" d="M38-6h3v6h-3ZM51-6h3v6h-3Z"/>
+        </g>
+      </g>
     </defs>
     <g class="neon-icons" shape-rendering="crispEdges">
       <g transform="translate(208 65) scale(2)">
@@ -641,6 +847,10 @@ function rainshopScene() {
         <path class="shop-star" fill="#9ffff4" d="M18 4h1v3h3v1h-3v3h-1V8h-3V7h3ZM0 1h1v1h1v1H1v1H0V3h-1V2h1Z"/>
       </g>
     </g>
+    <g class="pavement">
+      <use href="#night-walk" transform="translate(0 6) scale(1 -.67)" opacity=".28"/>
+      <use href="#night-walk"/>
+    </g>
     <path class="drizzle" fill="url(#drizzle)" opacity=".27" d="M0-149H800V360H0Z"/>
     <g class="puddles" stroke="#c9f6ff" fill="none" stroke-width=".85">
       <ellipse cx="78" cy="323" rx="26" ry="3.4"/><ellipse cx="608" cy="304" rx="18" ry="2.6"/>
@@ -651,8 +861,8 @@ function rainshopScene() {
 
 // 邮戳中间留出时分，翼形信封与飞艇上的徽记呼应。
 function airmailScene() {
-  return `<svg viewBox="0 0 800 360" aria-hidden="true">
-    <path class="brass-glint" fill="#ffffe3" d="M308 67l1.6 7.4L317 76l-7.4 1.6L308 85l-1.6-7.4L299 76l7.4-1.6Z"/>
+  return `<div class="zeppelin" aria-hidden="true"><i class="brass-glint"></i></div>
+  <svg viewBox="0 0 800 360" aria-hidden="true">
     <circle class="beacon" cx="739.5" cy="190" r="2.7" fill="#fffbd0"/>
     <g fill="none" stroke="#164663" transform="translate(158 126)">
       <path stroke-width="2.8" d="M-88-44a98 98 0 0 1 176 0M-88 44a98 98 0 0 0 176 0"/>
@@ -689,12 +899,20 @@ function mailPlane() {
 }
 
 function panorama(id) {
+  if (id === "lange") return buildLangeDialSVG();
+  if (id === "song") return riverScene();
+  if (id === "leica") return viewfinderScene();
+  if (id === "deco") return lighthouseScene();
   if (id === "whale") return whaleScene();
   if (id === "mesa") return mesaScene();
   if (id === "tape") return cassetteScene();
   if (id === "rainshop") return rainshopScene();
   if (id === "airmail") return airmailScene();
-  return `<div class="starlight" aria-hidden="true"><i></i><i></i><i></i></div>`;
+  return `<div class="starlight" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="saturn-orbit" aria-hidden="true">
+      <div class="moon-path"><i></i></div><div class="moon-path ice"><i></i></div>
+    </div>
+    <div class="meteor" aria-hidden="true"></div>`;
 }
 
 function voyageTheme(id) {
@@ -706,6 +924,7 @@ function voyageTheme(id) {
         <small><span data-clock-s0></span><span data-clock-s1></span></small>
       </time>
       <div class="g-rail" data-track-progress>
+        ${id === "leica" ? `<svg class="meter-scale" viewBox="0 0 420 26" aria-hidden="true">${LEICA_TICKS}</svg>` : ""}
         <div class="g-rail-fill" data-progress-fill></div>
         <div class="g-cursor-carrier" data-progress-carrier>
           ${id === "mesa" ? trainScene() : id === "airmail" ? mailPlane() : ""}
@@ -727,7 +946,7 @@ function voyageTheme(id) {
 export function buildThemeMarkup(themeId) {
   const id = normalizeThemeId(themeId);
 
-  if (["whale", "mesa", "tape", "orbit", "rainshop", "airmail"].includes(id)) return voyageTheme(id);
+  if (["lange", "song", "leica", "deco", "whale", "mesa", "tape", "orbit", "rainshop", "airmail"].includes(id)) return voyageTheme(id);
 
   // 0. 经典高定灵动岛（保留完整弹簧灵动岛与月光环绕流光切角，平滑无跳变过渡）
   if (id === "island") {
@@ -735,6 +954,7 @@ export function buildThemeMarkup(themeId) {
       <main class="screen theme-island no-lyrics no-dock" data-theme="island" data-music="false">
         <div class="ambient-stage" aria-hidden="true"></div>
         <section class="island-stage" aria-label="状态灵动岛">
+          ${eclipseScene()}
           <div class="island-pill" id="island-pill" data-expanded="false" data-music="false">
             <div class="island-aura" aria-hidden="true"></div>
             <div class="island-rim" aria-hidden="true">
@@ -774,55 +994,6 @@ export function buildThemeMarkup(themeId) {
       </main>`;
   }
 
-  // 1. 朗格萨克森天文月相表盘（同一机械表盘无缝缩放：静默大日历座钟 ↔ 听歌乐章）
-  if (id === "lange") {
-    return `
-      <main class="screen theme-lange no-dock" data-theme="lange" data-music="false">
-        <div class="lange-glow" aria-hidden="true"></div>
-
-        <aside class="theme-alert lange-alert" data-alert-box aria-hidden="true">
-          <img class="t-alert-icon" data-alert-icon src="" alt="" />
-          <div class="t-alert-copy">
-            <div class="t-alert-title" data-alert-title></div>
-            <div class="t-alert-sub" data-alert-subtitle>新提醒 · 等待查看</div>
-          </div>
-          <span class="t-alert-time" data-alert-time>00:00</span>
-        </aside>
-
-        <div class="lange-body">
-          <div class="lange-dial-col">${buildLangeDialSVG()}</div>
-          <div class="lange-right-col">
-            <div class="lange-top-row">
-              <div class="lange-bigdate">
-                <span class="lange-cell" data-clock-d0>0</span>
-                <span class="lange-cell" data-clock-d1>0</span>
-                <span class="lange-colon colon-pulse">:</span>
-                <span class="lange-cell" data-clock-d2>0</span>
-                <span class="lange-cell" data-clock-d3>0</span>
-                <span class="lange-sec" data-clock-ss>:00</span>
-              </div>
-              <span class="lange-status-tag" data-status-tag>GLASHÜTTE</span>
-            </div>
-
-            <div class="lange-mid-stack">
-              <div class="lange-silent-sub">GLASHÜTTE · I/SA</div>
-              <div class="lange-music-pane">
-                ${lyricSlotHTML("is-left-stage")}
-                <div class="g-rail lange-rail" data-track-progress>
-                  <div class="g-rail-fill lange-rail-fill" data-progress-fill></div>
-                  <div class="g-cursor-carrier" data-progress-carrier>
-                    <span class="lange-diamond"></span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            ${dockHTML("dock-right")}
-          </div>
-        </div>
-      </main>`;
-  }
-
   // 2. 1974 IN-18 物理光学级真空辉光电子管（静默 6 支大管铺满 ↔ 听歌左泊 + VFD 功放窗）
   if (id === "nixie") {
     const segs = Array.from({ length: 30 }, (_, i) =>
@@ -831,6 +1002,7 @@ export function buildThemeMarkup(themeId) {
     return `
       <main class="screen theme-nixie no-dock" data-theme="nixie" data-music="false">
         <div class="nixie-floor" aria-hidden="true"></div>
+        ${tubeScope()}
 
         <aside class="theme-alert nixie-alert" data-alert-box aria-hidden="true">
           <img class="t-alert-icon" data-alert-icon src="" alt="" />
@@ -878,282 +1050,6 @@ export function buildThemeMarkup(themeId) {
       </main>`;
   }
 
-  // 3. 宋代马远边角夜山手卷（静默殿堂大字 + 静观夜月朱印 ↔ 听歌左上题跋 + 听雪夜月）
-  if (id === "song") {
-    return `
-      <main class="screen theme-song no-dock" data-theme="song" data-music="false">
-        <svg class="art-bg-svg" viewBox="0 0 1600 720" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-          <defs>
-            <radialGradient id="smoon" cx="74%" cy="22%" r="36%">
-              <stop offset="0%" stop-color="#f2e7cf" stop-opacity="0.19" />
-              <stop offset="35%" stop-color="#96a6ad" stop-opacity="0.08" />
-              <stop offset="100%" stop-color="#040506" stop-opacity="0" />
-            </radialGradient>
-            <linearGradient id="sm1" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#353d44" stop-opacity="0.46" />
-              <stop offset="100%" stop-color="#040506" stop-opacity="0" />
-            </linearGradient>
-            <linearGradient id="sm2" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#22282e" stop-opacity="0.68" />
-              <stop offset="100%" stop-color="#040506" stop-opacity="0" />
-            </linearGradient>
-            <linearGradient id="sm3" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#13171b" stop-opacity="0.88" />
-              <stop offset="100%" stop-color="#040506" stop-opacity="0.1" />
-            </linearGradient>
-          </defs>
-          <rect width="1600" height="720" fill="url(#smoon)" class="song-mist" />
-          <circle cx="1184" cy="158" r="24" fill="#efe4cc" opacity="0.24" />
-          <circle cx="1184" cy="158" r="14" fill="#f7efdd" opacity="0.48" />
-          <path d="M-20 460 C 120 390, 210 270, 310 250 C 400 232, 460 330, 590 365 C 740 405, 860 320, 990 335 C 1120 350, 1240 430, 1620 395 L1620 720 L-20 720 Z" fill="url(#sm1)" />
-          <path d="M0 445 Q 340 405, 690 450 T 1420 420 L1600 440 L1600 520 L0 520 Z" fill="rgba(218,224,226,0.035)" class="song-mist" />
-          <path d="M-20 555 C 190 465, 340 500, 520 460 C 710 418, 880 485, 1110 465 C 1320 446, 1460 510, 1620 485 L1620 720 L-20 720 Z" fill="url(#sm2)" />
-          <path d="M-20 645 C 240 570, 480 635, 790 610 C 1090 585, 1340 620, 1620 575 L1620 720 L-20 720 Z" fill="url(#sm3)" />
-          <path d="M235 282 C 272 256, 302 248, 336 258 C 378 272, 412 310, 462 332" fill="none" stroke="rgba(216,195,154,0.22)" stroke-width="1.3" stroke-linecap="round" />
-          <g stroke-linecap="round" fill="none">
-            <path d="M1610 88 C 1525 120, 1465 162, 1388 182 C 1332 196, 1295 180, 1252 204" stroke="#22262a" stroke-width="5.5" />
-            <path d="M1486 146 C 1458 112, 1435 90, 1396 76" stroke="#1e2226" stroke-width="3.2" />
-            <path d="M1412 175 C 1385 206, 1362 232, 1326 244" stroke="#1b1f23" stroke-width="2.6" />
-            <path d="M1532 118 C 1502 152, 1482 192, 1455 215" stroke="#181c20" stroke-width="2.4" />
-            <circle cx="1392" cy="74" r="3.6" fill="#e8ddc4" opacity="0.68" />
-            <circle cx="1434" cy="96" r="2.8" fill="#e8ddc4" opacity="0.52" />
-            <circle cx="1324" cy="244" r="3.4" fill="#e8ddc4" opacity="0.62" />
-            <circle cx="1254" cy="203" r="3.8" fill="#c94f43" opacity="0.72" />
-            <circle cx="1364" cy="186" r="2.6" fill="#e8ddc4" opacity="0.55" />
-            <circle cx="1454" cy="216" r="3" fill="#e8ddc4" opacity="0.48" />
-          </g>
-        </svg>
-
-        <aside class="theme-alert song-alert" data-alert-box aria-hidden="true">
-          <img class="t-alert-icon" data-alert-icon src="" alt="" />
-          <div class="t-alert-copy">
-            <div class="t-alert-title" data-alert-title></div>
-            <div class="t-alert-sub" data-alert-subtitle>素笺已至 · 待阅</div>
-          </div>
-          <span class="t-alert-time" data-alert-time>00:00</span>
-        </aside>
-
-        <div class="dual-stage">
-          <div class="mode-silent song-silent-center">
-            <div class="hero-clock song-hero-clock">
-              <span data-clock-hh>00</span><span class="colon-pulse song-colon">:</span><span data-clock-mm>00</span>
-              <span class="hero-sec" data-clock-ss>:00</span>
-            </div>
-            <div class="song-seal is-big"><span>夜</span><span>静</span><span>月</span><span>观</span></div>
-          </div>
-
-          <div class="mode-music song-music-layout">
-            <div class="song-top-mark">
-              <div class="song-top-clock">
-                <span data-clock-hh>00</span><span class="colon-pulse song-colon">:</span><span data-clock-mm>00</span>
-                <span class="mini-sec" data-clock-ss>:00</span>
-              </div>
-              <div class="song-seal"><span>夜</span><span>听</span><span>月</span><span>雪</span></div>
-            </div>
-            <div class="center-lyric-block">
-              ${lyricSlotHTML()}
-              <div class="g-rail song-rail" data-track-progress>
-                <div class="g-rail-fill song-rail-fill" data-progress-fill></div>
-                <div class="g-cursor-carrier" data-progress-carrier>
-                  <span class="song-cinnabar-dot"></span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        ${dockHTML("dock-right")}
-      </main>`;
-  }
-
-  // 4. 徕卡 M11 旁轴光学亮线取景器（静默中央冷铂金大字 ↔ 听歌顶部测光红针 + 35mm 电影字幕）
-  if (id === "leica") {
-    return `
-      <main class="screen theme-leica no-dock" data-theme="leica" data-music="false">
-        <div class="leica-coat" aria-hidden="true"></div>
-        <div class="leica-frame" aria-hidden="true">
-          <span class="lc tl"></span><span class="lc tr"></span>
-          <span class="lc bl"></span><span class="lc br"></span>
-        </div>
-        <svg class="leica-cross" viewBox="0 0 24 24" aria-hidden="true">
-          <line x1="12" y1="2" x2="12" y2="8" stroke="#F4F4F4" stroke-width="0.9"/>
-          <line x1="12" y1="16" x2="12" y2="22" stroke="#F4F4F4" stroke-width="0.9"/>
-          <line x1="2" y1="12" x2="8" y2="12" stroke="#F4F4F4" stroke-width="0.9"/>
-          <line x1="16" y1="12" x2="22" y2="12" stroke="#F4F4F4" stroke-width="0.9"/>
-        </svg>
-
-        <aside class="theme-alert leica-alert" data-alert-box aria-hidden="true">
-          <img class="t-alert-icon" data-alert-icon src="" alt="" />
-          <div class="t-alert-copy">
-            <div class="t-alert-title" data-alert-title></div>
-            <div class="t-alert-sub" data-alert-subtitle>ALERT · UNREAD</div>
-          </div>
-          <span class="leica-red-dot"></span>
-        </aside>
-
-        <div class="dual-stage">
-          <div class="mode-silent leica-silent-layout">
-            <div class="leica-topbar">
-              <span class="leica-code">LEICA M · CHRONOGRAPH</span>
-              <span class="leica-code"><span class="leica-red-dot is-dim"></span> STANDBY</span>
-            </div>
-            <div class="hero-clock leica-hero-clock">
-              <span data-clock-hh>00</span><span class="colon-pulse leica-colon">:</span><span data-clock-mm>00</span>
-              <span class="hero-sec" data-clock-ss>:00</span>
-            </div>
-            <div class="leica-foot"><span>OPTICAL · SILENT</span><span>20:9</span></div>
-          </div>
-
-          <div class="mode-music leica-music-layout">
-            <div class="leica-topbar">
-              <div class="leica-mini-clock">
-                <span data-clock-hh>00</span><span class="colon-pulse leica-colon-soft">:</span><span data-clock-mm>00</span>
-                <span class="mini-sec" data-clock-ss>:00</span>
-              </div>
-              <div class="leica-meter" data-track-progress>
-                <svg viewBox="0 0 420 26" class="leica-meter-svg">
-                  <line x1="10" y1="14" x2="410" y2="14" stroke="rgba(191,193,194,0.22)" stroke-width="1"/>
-                  ${LEICA_TICKS}
-                </svg>
-                <div class="leica-meter-track">
-                  <div class="leica-meter-fill" data-progress-fill></div>
-                  <div class="g-cursor-carrier" data-progress-carrier>
-                    <span class="leica-needle"></span>
-                  </div>
-                </div>
-              </div>
-              <span class="leica-code"><span class="leica-red-dot"></span> M · 50mm</span>
-            </div>
-
-            <div class="center-lyric-block">${lyricSlotHTML()}</div>
-
-            <div class="leica-foot">
-              <span data-track-time>T 00:00</span>
-              <span>20:9</span>
-            </div>
-          </div>
-        </div>
-
-        ${dockHTML("dock-leica")}
-      </main>`;
-  }
-
-  // 5. 巴黎 1925 · 盖茨比黑金阶梯浮雕座钟（克莱斯勒阶梯金翼 + 翡翠冠冕 + 黄金慢摆）
-  if (id === "deco") {
-    return `
-      <main class="screen theme-deco no-dock" data-theme="deco" data-music="false">
-        <svg class="art-bg-svg" viewBox="0 0 1600 720" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-          <defs>
-            <linearGradient id="dg" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stop-color="#FAE5A6" />
-              <stop offset="48%" stop-color="#C89B40" />
-              <stop offset="100%" stop-color="#6A4D18" />
-            </linearGradient>
-            <linearGradient id="dwing" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#192438" />
-              <stop offset="50%" stop-color="#0B1322" />
-              <stop offset="100%" stop-color="#060A12" />
-            </linearGradient>
-            <linearGradient id="dem1" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stop-color="#6CE8BC" />
-              <stop offset="48%" stop-color="#128A62" />
-              <stop offset="100%" stop-color="#063827" />
-            </linearGradient>
-            <radialGradient id="dpend" cx="38%" cy="35%" r="62%">
-              <stop offset="0%" stop-color="#FFF3CA" />
-              <stop offset="52%" stop-color="#D4A64A" />
-              <stop offset="100%" stop-color="#6E4E16" />
-            </radialGradient>
-          </defs>
-          <!-- 放射太阳神金芒 -->
-          <g class="deco-rays">${DECO_RAYS}</g>
-          <!-- 左右对称 4 级克莱斯勒阶梯浮雕金翼柱廊 -->
-          <g>
-            <!-- 左翼实体柱廊 -->
-            <polygon points="36,84 114,84 114,636 36,636" fill="url(#dwing)" stroke="url(#dg)" stroke-width="1.6"/>
-            <polygon points="114,124 184,124 184,596 114,596" fill="url(#dwing)" stroke="url(#dg)" stroke-width="1.4"/>
-            <polygon points="184,168 242,168 242,552 184,552" fill="url(#dwing)" stroke="url(#dg)" stroke-width="1.2"/>
-            <g stroke="#E4C06F" stroke-width="0.9" opacity="0.45">
-              <line x1="58" y1="102" x2="58" y2="618"/><line x1="76" y1="102" x2="76" y2="618"/><line x1="94" y1="102" x2="94" y2="618"/>
-              <line x1="136" y1="142" x2="136" y2="578"/><line x1="160" y1="142" x2="160" y2="578"/>
-              <line x1="206" y1="186" x2="206" y2="534"/><line x1="224" y1="186" x2="224" y2="534"/>
-            </g>
-            <!-- 右翼实体柱廊（镜像） -->
-            <polygon points="1486,84 1564,84 1564,636 1486,636" fill="url(#dwing)" stroke="url(#dg)" stroke-width="1.6"/>
-            <polygon points="1416,124 1486,124 1486,596 1416,596" fill="url(#dwing)" stroke="url(#dg)" stroke-width="1.4"/>
-            <polygon points="1358,168 1416,168 1416,552 1358,552" fill="url(#dwing)" stroke="url(#dg)" stroke-width="1.2"/>
-            <g stroke="#E4C06F" stroke-width="0.9" opacity="0.45">
-              <line x1="1506" y1="102" x2="1506" y2="618"/><line x1="1524" y1="102" x2="1524" y2="618"/><line x1="1542" y1="102" x2="1542" y2="618"/>
-              <line x1="1440" y1="142" x2="1440" y2="578"/><line x1="1464" y1="142" x2="1464" y2="578"/>
-              <line x1="1376" y1="186" x2="1376" y2="534"/><line x1="1394" y1="186" x2="1394" y2="534"/>
-            </g>
-          </g>
-          <!-- 顶部克莱斯勒阶梯金冠与中央立体切面祖母绿翡翠 -->
-          <g>
-            <polygon points="560,72 640,42 720,42 764,18 836,18 880,42 960,42 1040,72 1010,88 590,88"
-              fill="#0A1526" stroke="url(#dg)" stroke-width="1.6"/>
-            <path d="M620,76 L720,52 L880,52 L980,76" fill="none" stroke="#E4C06F" stroke-width="0.9" opacity="0.65"/>
-            <polygon points="800,24 824,52 800,80 776,52" fill="url(#dem1)" stroke="#FAE5A6" stroke-width="1.3"/>
-            <polygon points="800,32 814,52 800,52" fill="rgba(220,255,242,0.52)"/>
-          </g>
-          <!-- 外轮廓阶梯装饰金框 -->
-          <path d="M74 34 L1526 34 L1526 60 L1564 60 L1564 660 L1526 660 L1526 686 L74 686 L74 660 L36 660 L36 60 L74 60 Z"
-            fill="none" stroke="url(#dg)" stroke-width="1.5" opacity="0.62"/>
-          <!-- 底部阶梯台座与黄金机械慢摆窗口 -->
-          <path d="M260,664 L668,664 A132,120 0 0 1 932,664 L1340,664 L1312,686 L288,686 Z"
-            fill="#08111F" stroke="url(#dg)" stroke-width="1.4"/>
-          <path d="M684,664 A116,104 0 0 1 916,664" fill="rgba(4,9,18,0.88)" stroke="rgba(228,192,111,0.5)" stroke-width="1.2"/>
-          <!-- 真实慢摆黄金机械钟摆（纯 GPU transform 摆动，摆杆使用纯色避免垂直线渐变退化） -->
-          <g class="deco-pendulum">
-            <line x1="800" y1="440" x2="800" y2="612" stroke="#E4C06F" stroke-width="3.2" stroke-linecap="round" />
-            <line x1="799" y1="440" x2="799" y2="612" stroke="#FFF3CA" stroke-width="1" opacity="0.65" />
-            <circle cx="800" cy="624" r="24" fill="url(#dpend)" stroke="#FFF2C6" stroke-width="1.4" />
-            <circle cx="800" cy="624" r="15" fill="none" stroke="#5A3F10" stroke-width="1.1" />
-            <polygon points="800,614 808,624 800,634 792,624" fill="url(#dem1)" stroke="#FAE5A6" stroke-width="0.7" />
-          </g>
-        </svg>
-
-        <aside class="theme-alert deco-alert" data-alert-box aria-hidden="true">
-          <img class="t-alert-icon" data-alert-icon src="" alt="" />
-          <div class="t-alert-copy">
-            <div class="t-alert-title" data-alert-title></div>
-            <div class="t-alert-sub" data-alert-subtitle>NEW DISPATCH · 等待查看</div>
-          </div>
-          <span class="t-alert-time" data-alert-time>00:00</span>
-        </aside>
-
-        <div class="dual-stage">
-          <div class="mode-silent deco-silent-center">
-            <div class="deco-shrine">
-              <div class="deco-shrine-tag">PARIS · EXPOSITION MCMXXV</div>
-              <div class="hero-clock deco-hero-clock">
-                <span data-clock-hh>00</span><span class="colon-pulse deco-colon">:</span><span data-clock-mm>00</span>
-                <span class="hero-sec" data-clock-ss>:00</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="mode-music deco-music-layout">
-            <div class="deco-crown">
-              <span data-clock-hh>00</span><span class="colon-pulse deco-colon">:</span><span data-clock-mm>00</span>
-              <span class="mini-sec" data-clock-ss>:00</span>
-            </div>
-            <div class="center-lyric-block">
-              ${lyricSlotHTML()}
-              <div class="g-rail deco-rail" data-track-progress>
-                <div class="g-rail-fill deco-rail-fill" data-progress-fill></div>
-                <div class="g-cursor-carrier" data-progress-carrier>
-                  <span class="deco-diamond"></span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        ${dockHTML("dock-padded")}
-      </main>`;
-  }
-
   // 6. 意大利 Solari di Udine 1966 机械翻页钟（MoMA 馆藏工业设计 · 真实 3D 重力物理翻页）
   if (id === "solari") {
     return `
@@ -1183,6 +1079,7 @@ export function buildThemeMarkup(themeId) {
         </aside>
 
         <div class="sf-board">
+          ${stationExpress()}
           <div class="sf-rack">
             ${buildSolariFlapCard("d0")}
             ${buildSolariFlapCard("d1")}
@@ -1321,7 +1218,12 @@ export function buildThemeMarkup(themeId) {
 
         <div class="mc-bottom-deck">
           ${buildMcKnob("INPUT", -42, "mkl")}
-          <div class="mc-dock-center">${dockHTML()}</div>
+          <div class="mc-dock-center">
+            <div class="mc-spectrum" aria-hidden="true">
+              ${Array.from({length:32},(_,i)=>`<i style="animation-delay:-${(i*31%67)/23}s"></i>`).join("")}
+            </div>
+            ${dockHTML()}
+          </div>
           ${buildMcKnob("GAIN", 34, "mkr")}
         </div>
       </div>

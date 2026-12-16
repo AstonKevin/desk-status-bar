@@ -710,6 +710,7 @@ fn guess_mime(path: &str) -> &'static str {
         Some("css") => "text/css; charset=utf-8",
         Some("svg") => "image/svg+xml",
         Some("png") => "image/png",
+        Some("webp") => "image/webp",
         Some("ico") => "image/x-icon",
         Some("json") => "application/json; charset=utf-8",
         Some("woff2") => "font/woff2",

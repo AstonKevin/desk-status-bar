@@ -248,10 +248,7 @@ h2{ font-size: 18px; letter-spacing: .02em }
   box-shadow: 0 -4px 15px #b8dfff40,0 4px 18px #e4c39220;
 }
 .theme-card:first-child{ background-image: radial-gradient(circle at 55px center,#06070b 31px,#8797a5 32px,#adc4ee24 33px,transparent 45px) }
-.theme-card:nth-child(2):before{ background: radial-gradient(circle,#edc37e 2px,transparent 3px),
-    conic-gradient(transparent 52deg,#ffe9b7 53deg 57deg,transparent 58deg 304deg,#edba69 305deg 309deg,transparent 310deg) center/32px 32px no-repeat,
-    radial-gradient(circle,#0b4035 51%,transparent 52% 64%,#0e241e 65%),
-    repeating-conic-gradient(#dcb77a 0 2deg,#092920 2deg 12deg); border: 2px solid #d3ac6e }
+.theme-card:nth-child(2):before{ background: #06132a url("/scenes/lange.webp") left center/cover }
 .theme-card:nth-child(3):before {
   width: 40px;
   height: 62px;
@@ -264,27 +261,12 @@ h2{ font-size: 18px; letter-spacing: .02em }
   text-shadow: 0 0 5px #ff6300,0 0 12px #f60;
   background: linear-gradient(100deg,#311c0c,#583727 12%,#170c05 24%,#331807);
 }
-.theme-card:nth-child(4):before{ background: radial-gradient(circle at 68% 28%,#fbe5b9 5px,transparent 6px),
-    linear-gradient(155deg,transparent 55%,#162024 56%),
-    linear-gradient(32deg,#43515a 45%,transparent 46%),
-    linear-gradient(145deg,#12191e,#819299) }
+.theme-card:nth-child(4):before{ background: #f4d5a0 url("/scenes/song.webp") left center/cover }
 .theme-card:nth-child(5):before {
-  border-radius: 9px;
-  height: 48px;
-  background: radial-gradient(circle at 86% 20%,#ec352a 3px,transparent 4px),
-    radial-gradient(circle,#334550 5%,#0b0c0e 7% 20%,#888 22%,#171819 25% 35%,#999 37%,#161719 39% 42%,#313337 44%);
+  background: url("/scenes/coupe.webp") center 67%/92% auto no-repeat,
+    #ccc url("/scenes/leica.webp") right center/cover;
 }
-.theme-card:nth-child(6):before {
-  border: 3px double #d0ae6f;
-  border-radius: 0;
-  width: 46px;
-  height: 46px;
-  transform: rotate(45deg);
-  background: radial-gradient(circle,#45d4a4,#003728 17%,#efcd83 19%,transparent 24%),
-    repeating-conic-gradient(#c6a56a 0 2deg,#0e1929 2deg 15deg);
-  outline: 1px solid #c6a56a80;
-  outline-offset: 4px;
-}
+.theme-card:nth-child(6):before{ background: #102846 url("/scenes/deco.webp") 94% center/cover }
 .theme-card:nth-child(7):before {
   content: "1 2" / "";
   font: bold 34px/50px Arial;
@@ -306,7 +288,10 @@ h2{ font-size: 18px; letter-spacing: .02em }
     radial-gradient(circle at bottom,#111 13%,transparent 15% 60%,#ace5ff 62%,transparent 65%),
     radial-gradient(#1ca7ff,#003b77);
 }
-.theme-card:nth-child(10):before{ background: #031b32 url("/scenes/whale.webp") 67% center/cover }
+.theme-card:nth-child(10):before {
+  background: url("/scenes/humpback.webp") 29% center/140% auto no-repeat,
+    #031b32 url("/scenes/whale.webp") 67% center/cover;
+}
 .theme-card:nth-child(11):before{ background: #f2a260 url("/scenes/mesa.webp") 75% center/cover }
 .theme-card:nth-child(12):before {
   height: 44px;
@@ -317,7 +302,10 @@ h2{ font-size: 18px; letter-spacing: .02em }
 }
 .theme-card:nth-child(13):before{ background: #03050a url("/scenes/orbit.webp") 82% center/cover }
 .theme-card:nth-child(14):before{ background: #121835 url("/scenes/rainshop.webp") center/cover }
-.theme-card:nth-child(15):before{ background: #95d8ee url("/scenes/airmail.webp") 82% center/cover }
+.theme-card:nth-child(15):before {
+  background: url("/scenes/zeppelin.webp") 36% 45%/134% auto no-repeat,
+    #95d8ee url("/scenes/airmail.webp") 82% center/cover;
+}
 /* 规则、扫描结果与编辑器 */
 .app-row,.scanner-row,.form-grid,.empty-state{ padding: 16px 22px }
 .app-row + .app-row,.scanner-row + .scanner-row{ border-top: 1px solid var(--line) }
