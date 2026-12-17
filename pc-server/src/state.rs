@@ -3,7 +3,7 @@ use crate::config::{is_valid_theme, save_config, AppConfig, AppRule, DEFAULT_THE
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 use tokio::sync::{broadcast, Notify, RwLock};
@@ -116,6 +116,10 @@ pub enum WsMessage {
         track_duration_ms: u64,
         sync_seq: u64,
     },
+    /// 电脑锁屏/解锁电源联动事件（供蓝牙等免 ADB 副屏渐暗纯黑休眠与瞬时唤醒）
+    ScreenPower {
+        awake: bool,
+    },
 }
 
 /// 全局共享运行状态（纯内存、事件驱动广播）
@@ -127,6 +131,8 @@ pub struct AppState {
     pub adb: Arc<AdbBridge>,
     pub tx: broadcast::Sender<String>,
     pub ws_clients: AtomicUsize,
+    pub bt_clients: AtomicUsize,
+    pub bt_ready: AtomicBool,
     pub shutdown: Notify,
 }
 
@@ -145,6 +151,8 @@ impl AppState {
             adb,
             tx,
             ws_clients: AtomicUsize::new(0),
+            bt_clients: AtomicUsize::new(0),
+            bt_ready: AtomicBool::new(false),
             shutdown: Notify::new(),
         }
     }
@@ -212,6 +220,48 @@ impl AppState {
             lyrics: self.live_lyrics().await,
         };
         serde_json::to_string(&msg).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// 构建供蓝牙离线副屏使用的全量快照（将用户 data/icons 下自定义图标自动内联为 data URL）
+    pub async fn build_bt_init_payload(&self) -> String {
+        let mut apps = self.display_apps().await;
+        for app in &mut apps {
+            if let Some(inlined) = self.try_inline_custom_icon(&app.icon_url) {
+                app.icon_url = inlined;
+            }
+        }
+        let msg = WsMessage::InitState {
+            theme: self.current_theme().await,
+            apps,
+            lyrics: self.live_lyrics().await,
+        };
+        serde_json::to_string(&msg).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    fn try_inline_custom_icon(&self, icon_url: &str) -> Option<String> {
+        let file = icon_url.strip_prefix("/icons/")?;
+        if file.is_empty() || file.contains("..") || file.contains('/') || file.contains('\\') {
+            return None;
+        }
+        let path = self.data_dir.join("icons").join(file);
+        let bytes = std::fs::read(&path).ok()?;
+        if bytes.is_empty() || bytes.len() > 256 * 1024 {
+            return None;
+        }
+        let mime = if file.to_ascii_lowercase().ends_with(".svg") {
+            "image/svg+xml"
+        } else {
+            "image/png"
+        };
+        Some(format!("data:{mime};base64,{}", encode_base64(&bytes)))
+    }
+
+    /// 广播电脑锁屏/解锁休眠状态
+    pub fn broadcast_screen_power(&self, awake: bool) {
+        let msg = WsMessage::ScreenPower { awake };
+        if let Ok(payload) = serde_json::to_string(&msg) {
+            let _ = self.tx.send(payload);
+        }
     }
 
     /// 查询所有已配置规则及其当前未读状态
@@ -410,6 +460,53 @@ impl AppState {
     pub fn ws_client_count(&self) -> usize {
         self.ws_clients.load(Ordering::Relaxed)
     }
+
+    pub fn inc_bt_clients(&self) -> usize {
+        self.bt_clients.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    pub fn dec_bt_clients(&self) -> usize {
+        self.bt_clients
+            .fetch_sub(1, Ordering::Relaxed)
+            .saturating_sub(1)
+    }
+
+    pub fn bt_client_count(&self) -> usize {
+        self.bt_clients.load(Ordering::Relaxed)
+    }
+
+    pub fn set_bt_ready(&self, ready: bool) {
+        self.bt_ready.store(ready, Ordering::Relaxed);
+    }
+
+    pub fn is_bt_ready(&self) -> bool {
+        self.bt_ready.load(Ordering::Relaxed)
+    }
+}
+
+/// 零依赖标准 Base64 编码（仅用于蓝牙通道内联用户自定义图标）
+fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((n >> 6) & 63) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(n & 63) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
 }
 
 /// 规范化应用 ID（小写字母、数字、连字符、下划线）

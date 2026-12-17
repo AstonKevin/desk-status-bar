@@ -228,7 +228,8 @@
       const adb = data.adb || {};
       const lyrics = data.lyrics || {};
 
-      wsClientsEl.textContent = String(data.ws_clients ?? 0);
+      const totalClients = (data.ws_clients ?? 0) + (data.bt_clients ?? 0);
+      wsClientsEl.textContent = String(totalClients);
       serverPortEl.textContent = `127.0.0.1:${data.port ?? 8765}`;
       chkAutostart.checked = Boolean(data.autostart);
       if (data.theme) {
@@ -236,7 +237,11 @@
         renderThemeGrid();
       }
 
-      if (adb.connected && adb.reverse_active) {
+      if ((data.bt_clients ?? 0) > 0) {
+        adbDot.dataset.state = "online";
+        adbText.textContent = "已连接 · 蓝牙无线直连";
+        adbMeta.textContent = `RFCOMM 通道在线 · 已连 ${data.bt_clients} 台副屏`;
+      } else if (adb.connected && adb.reverse_active) {
         adbDot.dataset.state = "online";
         adbText.textContent = adb.device_model
           ? `已连接 · ${adb.device_model}`
@@ -244,8 +249,10 @@
         adbMeta.textContent = `${adb.device_serial || ""} · reverse tcp:${adb.port || 8765}`;
       } else {
         adbDot.dataset.state = "offline";
-        adbText.textContent = adb.connected ? "已连设备但端口未转发" : "未连接副屏设备";
-        adbMeta.textContent = adb.last_error || "请通过 USB 连接手机并开启 USB 调试";
+        adbText.textContent = data.bt_ready ? "蓝牙待机 · 等待手机连接" : "未连接副屏设备";
+        adbMeta.textContent = data.bt_ready
+          ? "打开手机副屏 App 自动通过蓝牙连接（也兼容 USB ADB）"
+          : adb.last_error || "请开启电脑蓝牙配对手机，或通过 USB 连接";
       }
 
       if (lyrics.playing) {

@@ -889,6 +889,25 @@ function resetWsHeartbeat(socket) {
   }, WS_HEARTBEAT_TIMEOUT_MS);
 }
 
+let sleepVeilEl = null;
+
+function setScreenAwake(awake) {
+  if (!sleepVeilEl) {
+    sleepVeilEl = document.createElement("div");
+    sleepVeilEl.className = "screen-sleep-veil";
+    sleepVeilEl.setAttribute("aria-hidden", "true");
+    document.body.appendChild(sleepVeilEl);
+  }
+  sleepVeilEl.classList.toggle("is-sleeping", !awake);
+  if (window.DsbBridge && typeof window.DsbBridge.onScreenPower === "function") {
+    try {
+      window.DsbBridge.onScreenPower(Boolean(awake));
+    } catch {
+      // 忽略原生桥未实现时的异常
+    }
+  }
+}
+
 function handleServerMessage(raw) {
   let msg;
   try {
@@ -899,6 +918,9 @@ function handleServerMessage(raw) {
 
   switch (msg.type) {
     case "ping":
+      break;
+    case "screen_power":
+      setScreenAwake(Boolean(msg.awake));
       break;
     case "init_state":
       if (Array.isArray(msg.apps)) {
@@ -1022,6 +1044,14 @@ function bootstrap() {
     if (currentTheme === "lange") {
       syncLangeClockHands(themeStageEl);
     }
+    if (window.DsbBridge && typeof window.DsbBridge.requestSync === "function") {
+      try {
+        window.DsbBridge.requestSync();
+      } catch {
+        // 蓝牙暂未连接时静默等待自动重连
+      }
+      return;
+    }
     if (wsSocket && wsSocket.readyState === WebSocket.OPEN) {
       try {
         wsSocket.send("sync");
@@ -1034,7 +1064,23 @@ function bootstrap() {
     }
   });
 
-  connectWebSocket();
+  // 检测 Android 蓝牙原生桥：存在时通过原生通道收发，不再发起本地 WebSocket
+  if (window.DsbBridge) {
+    window.__dsbOnMessage = (payload) => {
+      if (typeof payload === "string") {
+        handleServerMessage(payload);
+      }
+    };
+    if (typeof window.DsbBridge.onWebReady === "function") {
+      try {
+        window.DsbBridge.onWebReady();
+      } catch {
+        // 忽略桥接初始化异常
+      }
+    }
+  } else {
+    connectWebSocket();
+  }
 }
 
 bootstrap();

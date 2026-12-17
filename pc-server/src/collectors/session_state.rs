@@ -33,28 +33,34 @@ pub fn unregister(hwnd: windows::Win32::Foundation::HWND) {
     }
 }
 
-/// 响应电脑锁屏事件：通过 ADB 立即熄灭手机副屏省电
+/// 响应电脑锁屏事件：广播黑屏休眠事件并尝试通过 ADB 熄灭手机副屏
 pub async fn on_session_lock(state: Arc<AppState>) {
     println!("[session] 检测到 Windows 锁屏，正在熄灭副屏…");
-    if let Err(err) = state.adb.sleep_screen().await {
-        eprintln!("[session] 发送熄屏指令失败: {err}");
+    state.broadcast_screen_power(false);
+    if state.adb.status().await.connected {
+        if let Err(err) = state.adb.sleep_screen().await {
+            eprintln!("[session] 发送熄屏指令失败: {err}");
+        }
     }
 }
 
-/// 响应电脑解锁事件：通过 ADB 点亮手机副屏（若断连则自动尝试重连一次）
+/// 响应电脑解锁事件：广播唤醒事件并尝试通过 ADB 点亮手机副屏
 pub async fn on_session_unlock(state: Arc<AppState>) {
     println!("[session] 检测到 Windows 解锁，正在点亮副屏…");
+    state.broadcast_screen_power(true);
     if state.adb.wake_screen().await.is_ok() {
         return;
     }
 
-    // 电脑休眠恢复后 USB 转发可能失效，尝试重建 adb reverse 后再次唤醒
+    // 仅在存在 USB 连接可能时尝试重建 adb reverse；纯蓝牙模式下静默跳过
+    if state.bt_client_count() > 0 {
+        return;
+    }
+
     let status = state.adb.connect_and_reverse().await;
     if status.connected {
         if let Err(err) = state.adb.wake_screen().await {
             eprintln!("[session] 重连后发送亮屏指令失败: {err}");
         }
-    } else if let Some(err) = status.last_error {
-        eprintln!("[session] 解锁重连 ADB 未就绪: {err}");
     }
 }

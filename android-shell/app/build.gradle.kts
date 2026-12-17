@@ -14,8 +14,14 @@ android {
         // 兼容 Android 9+，完美适配目标设备 TYH632M（Android 12 / API 31）
         minSdk = 28
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
+    }
+
+    sourceSets {
+        getByName("main") {
+            assets.srcDir(layout.buildDirectory.dir("generated/webAssets"))
+        }
     }
 
     // 关闭所有不需要的生成特性，进一步压榨 APK 体积
@@ -73,4 +79,14 @@ android {
 
 // 严格零第三方 UI 库依赖（不引入 AppCompat / Material / Compose / AndroidX）
 dependencies {
+}
+
+// 打包前自动将 web-display/dist 离线同步至 APK 的 assets/web/ 目录
+val syncWebDisplayAssets by tasks.registering(Sync::class) {
+    from(rootProject.file("../web-display/dist"))
+    into(layout.buildDirectory.dir("generated/webAssets/web"))
+}
+
+tasks.named("preBuild") {
+    dependsOn(syncWebDisplayAssets)
 }

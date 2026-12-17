@@ -102,8 +102,9 @@ async fn main() {
     let adb = Arc::new(AdbBridge::new(cfg.adb_path.as_deref(), port));
     let shared_state = Arc::new(AppState::new(cfg, data_dir.clone(), adb.clone()));
 
-    // 启动全部零轮询事件采集器与系统托盘
+    // 启动全部零轮询事件采集器、经典蓝牙 RFCOMM 服务端与系统托盘
     collectors::start_all(shared_state.clone(), tokio::runtime::Handle::current());
+    bridges::bt_bridge::start(shared_state.clone(), tokio::runtime::Handle::current());
 
     // 启动时后台尝试建立 USB ADB 端口转发，不阻塞 HTTP/WS 服务就绪
     tokio::spawn(async move {
@@ -389,6 +390,8 @@ async fn system_status_handler(State(state): State<Arc<AppState>>) -> impl IntoR
     Json(serde_json::json!({
         "port": port,
         "ws_clients": state.ws_client_count(),
+        "bt_ready": state.is_bt_ready(),
+        "bt_clients": state.bt_client_count(),
         "autostart": autostart,
         "theme": theme,
         "adb": adb,

@@ -611,3 +611,18 @@ body {
   transform: scaleX(0);
   will-change: transform;
 }
+
+/* 电脑锁屏时纯黑休眠遮罩（免 ADB 蓝牙模式防烧屏省电） */
+.screen-sleep-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: #000000;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.screen-sleep-veil.is-sleeping {
+  opacity: 1;
+}
