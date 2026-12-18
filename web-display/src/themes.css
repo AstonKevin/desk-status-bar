@@ -3216,3 +3216,553 @@
   .moon-path.ice { transform: translate(10rem,-4rem); }
   .mc-spectrum i:nth-child(odd) { transform: scaleY(.55); }
 }
+
+/* 光景系列 · 六套场景分别为时钟、歌词和未读图标划出位置。 */
+.tableau .voyage-clock small::before { content: none; }
+.tableau .instrumental-plaque { padding: 0 6%; }
+.voyage .tableau .voyage-music {
+  top: var(--line-y);
+  bottom: auto;
+  left: var(--line-x);
+  width: var(--line-w);
+  height: 4rem;
+  display: flex;
+  align-items: center;
+}
+.voyage .tableau .g-rail {
+  left: calc(var(--line-x) + 9%);
+  width: calc(var(--line-w) - 18%);
+  top: calc(var(--line-y) + 4.2rem);
+  bottom: auto;
+}
+.tableau .lyric-line {
+  font-size: 1.56rem;
+  letter-spacing: .025em;
+}
+
+/* 光景 01 · 风起花田 */
+.theme-windmill {
+  --ink: #fffbea;
+  --accent: #ffe5a4;
+  --muted: #bfdcf2;
+  --line-x: 1.5%;
+  --line-w: 53%;
+  --line-y: 5.95rem;
+}
+.theme-windmill .scene {
+  background: radial-gradient(ellipse 55% 59% at 24% 31%, #00336959, transparent), #115c9d url("/scenes/windmill.webp") center/cover;
+}
+.theme-windmill .voyage-clock {
+  left: 28%;
+  top: 26%;
+  align-items: center;
+  transform: translate(-50%,-50%);
+  font: 7rem/1 "Tide", var(--font-sans);
+  text-shadow: 0 .03em .11em #02366e55;
+}
+.theme-windmill .voyage-clock i { margin: 0 .006em; }
+.theme-windmill .voyage-clock small {
+  font-size: .42em;
+  margin: .24em 0 0 .31em;
+  padding-left: .32em;
+  border-left: 1px solid #fffbe598;
+}
+.theme-windmill[data-music=true] .voyage-clock { transform: translate(-50%,-76%) scale(.73); }
+.theme-windmill .voyage-music { text-shadow: 0 1px .25rem #083c75; }
+.theme-windmill .lyric-line { font-family: var(--font-sans); font-weight: 600; }
+.theme-windmill .theme-alert { background: #103f6bf5; }
+.mill-fan {
+  transform-box: view-box;
+  transform-origin: 0 0;
+  animation: field-turn 17s linear -1.6s infinite;
+}
+@keyframes field-turn { to { transform: rotate(360deg); } }
+.valley-birds { transform: translate(338px,31px); animation: valley-glide 22s linear -10s infinite; }
+@keyframes valley-glide {
+  0% { transform: translate(830px,92px) scale(.5); }
+  36% { transform: translate(470px,26px) scale(.84) rotate(7deg); }
+  58% { transform: translate(293px,15px) scale(.65) rotate(-9deg); }
+  83% { transform: translate(66px,16px) scale(.8) rotate(8deg); }
+  100% { transform: translate(-85px,56px); }
+}
+
+/* 光景 02 · 雪夜赤狐 */
+.theme-changan {
+  --ink: #f4fbff;
+  --accent: #ffc88a;
+  --muted: #accbdc;
+  --line-x: 3%;
+  --line-w: 50%;
+  --line-y: 8.1rem;
+}
+.theme-changan .scene { background: #071c49 url("/scenes/snowfox.webp") center/cover; }
+.theme-changan .voyage-clock {
+  left: 28%;
+  top: 34%;
+  transform: translate(-50%,-50%);
+  align-items: center;
+  font: 6.45rem/1 "ClockPostmark", var(--font-clock);
+  color: #f3fbff;
+  text-shadow: 0 0 .24em #92dcff38;
+}
+.theme-changan .voyage-clock i { margin: 0 .045em; font-size: .68em; color: #a5e7ed; }
+.theme-changan .voyage-clock small {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.18em;
+  height: 2.18em;
+  margin: .1em 0 0 .46em;
+  font-size: 1.68rem;
+  border-radius: 50%;
+  border: 1px solid #a2dff75c;
+  background: radial-gradient(circle,#0b2850 61%,transparent 63%), repeating-conic-gradient(#aaddec 0 1.5deg,transparent 2deg 12deg);
+}
+.theme-changan[data-music=true] .voyage-clock { transform: translate(-50%,-88%) scale(.8); }
+.theme-changan .voyage-music { text-shadow: 0 .1rem .3rem #071c49; }
+.theme-changan .theme-alert { background: #091f42f5; border-color: #8ce1ee; }
+.theme-changan .dock-stage { left: 0; width: 53%; }
+.theme-changan .g-cursor-carrier::before { background: #fff2db; }
+.polar-light { animation: aurora-ripple 9s ease-in-out infinite alternate; }
+@keyframes aurora-ripple {
+  from { opacity: .12; transform: translate(13px,-8px); }
+  to { opacity: .56; transform: translate(-21px,5px) skewX(-16deg); }
+}
+.polar-stars { animation: frost-glint 3.6s ease-in-out infinite alternate; }
+@keyframes frost-glint { from { opacity: .25; } to { opacity: 1; } }
+.forest-flakes { animation: forest-snow 6.4s linear infinite; }
+@keyframes forest-snow { to { transform: translate(-184px,136px); } }
+.fox-drift { animation: snow-track .95s linear infinite; }
+@keyframes snow-track { to { transform: translateX(-190px); } }
+.fox-run { animation: fox-traverse 16s ease-in-out infinite; }
+@keyframes fox-traverse {
+  0%,100% { transform: translate(-20px,0); }
+  32% { transform: translate(44px,-3px); }
+  62% { transform: translate(13px,3px); }
+  84% { transform: translate(22px,0); }
+}
+/* 髋、膝、跗关节分层旋转。落脚与雪地掠过的速度保持一致。 */
+.winter { --stride: .94s; }
+.fox-far { --phase: -.085s; color: #9d311e; }
+.fox-bound, .fox-thigh, .fox-shin, .fox-hock, .fox-fore, .fox-paw, .fox-toes, .fox-head, .fox-tail, .fox-shadow {
+  transform-box: view-box;
+  transform-origin: 0 0;
+  animation: var(--stride) linear var(--phase, 0s) infinite;
+}
+.fox-bound { transform-origin: 30px 0; transform: translateY(-47px); animation-name: fox-bound; }
+.fox-thigh { animation-name: fox-thigh; transform: rotate(-25deg); }
+.fox-shin { animation-name: fox-shin; transform: rotate(65deg); }
+.fox-hock { animation-name: fox-hock; transform: rotate(-45deg); }
+.fox-fore { animation-name: fox-fore; transform: rotate(18deg); }
+.fox-paw { animation-name: fox-paw; transform: rotate(-22deg); }
+.fox-toes { fill: #201726; transform-origin: 0 14px; animation-name: fox-rear-step; }
+.fox-toes.front { transform-origin: 0 25px; animation-name: fox-front-step; }
+@keyframes fox-rear-step {
+  0%,100% { transform: rotate(40deg); }
+  32% { transform: rotate(24deg); }
+  58% { transform: rotate(39deg); }
+  83% { transform: rotate(0); }
+}
+@keyframes fox-front-step {
+  0%,100% { transform: rotate(65deg); }
+  17% { transform: rotate(14deg); }
+  45% { transform: rotate(4deg); }
+  70% { transform: rotate(-28deg); }
+  88% { transform: rotate(21deg); }
+}
+.fox-head { transform-origin: 59px -10px; animation-name: fox-look; }
+.fox-tail { animation-name: fox-brush; animation-timing-function: ease-in-out; }
+.fox-shadow { transform-origin: 19px 1px; animation-name: fox-shadow; }
+@keyframes fox-look { 0%,50%,100% { transform: none; } 22% { transform: rotate(-7deg); } 74% { transform: rotate(7deg); } }
+@keyframes fox-brush { 0%,100% { transform: rotate(-4deg); } 40% { transform: rotate(7deg); } 77% { transform: rotate(-10deg); } }
+@keyframes fox-shadow { 0%,100% { opacity: .25; } 25%,75% { opacity: .6; } 50% { transform: scaleX(.78); opacity: .4; } }
+.fox-spray { opacity: 0; animation: powder-kick var(--stride) linear infinite; }
+@keyframes powder-kick {
+  0%,100% { transform: translate(-28px,-5px); opacity: .7; }
+  22% { transform: translate(-64px,0); opacity: 0; }
+  80% { transform: translate(2px,4px); opacity: 0; }
+  89% { transform: translate(-12px,-4px); opacity: 1; }
+}
+@keyframes fox-bound {
+  0%,100% { transform: translateY(-56px) rotate(0deg); }
+  12.5% { transform: translateY(-51px) rotate(5deg); }
+  25% { transform: translateY(-47px) rotate(6deg); }
+  37.5% { transform: translateY(-48px) rotate(4deg); }
+  50% { transform: translateY(-52px) rotate(0deg); }
+  62.5% { transform: translateY(-46px) rotate(-5deg); }
+  75% { transform: translateY(-47px) rotate(-6deg); }
+  87.5% { transform: translateY(-50px) rotate(-4deg); }
+}
+@keyframes fox-thigh {
+  0%,100% { transform: rotate(37deg); }
+  12.5% { transform: rotate(14deg); }
+  25% { transform: rotate(-18deg); }
+  37.5% { transform: rotate(-54deg); }
+  50% { transform: rotate(-73deg); }
+  62.5% { transform: rotate(-54deg); }
+  75% { transform: rotate(-20deg); }
+  87.5% { transform: rotate(9deg); }
+}
+@keyframes fox-shin {
+  0%,100% { transform: rotate(40deg); }
+  12.5% { transform: rotate(69deg); }
+  25% { transform: rotate(105deg); }
+  37.5% { transform: rotate(122deg); }
+  50% { transform: rotate(106deg); }
+  62.5% { transform: rotate(79deg); }
+  75% { transform: rotate(83deg); }
+  87.5% { transform: rotate(50deg); }
+}
+@keyframes fox-hock {
+  0%,100% { transform: rotate(-40deg); }
+  12.5% { transform: rotate(-60deg); }
+  25% { transform: rotate(-84deg); }
+  37.5% { transform: rotate(-86deg); }
+  50% { transform: rotate(-71deg); }
+  62.5% { transform: rotate(-55deg); }
+  75% { transform: rotate(-65deg); }
+  87.5% { transform: rotate(-50deg); }
+}
+@keyframes fox-fore {
+  0%,100% { transform: rotate(-35deg); }
+  12.5% { transform: rotate(-8deg); }
+  25% { transform: rotate(33deg); }
+  37.5% { transform: rotate(53deg); }
+  50% { transform: rotate(52deg); }
+  62.5% { transform: rotate(22deg); }
+  75% { transform: rotate(-16deg); }
+  87.5% { transform: rotate(-42deg); }
+}
+@keyframes fox-paw {
+  0%,100% { transform: rotate(-21deg); }
+  12.5% { transform: rotate(-18deg); }
+  25% { transform: rotate(-48deg); }
+  37.5% { transform: rotate(-41deg); }
+  50% { transform: rotate(38deg); }
+  62.5% { transform: rotate(84deg); }
+  75% { transform: rotate(90deg); }
+  87.5% { transform: rotate(31deg); }
+}
+
+/* 光景 03 · 兰夜蝶影 */
+.theme-orchid {
+  --ink: #fff1cb;
+  --accent: #e3bf7d;
+  --muted: #94b5ae;
+  --line-x: 47%;
+  --line-w: 52%;
+  --line-y: 11.75rem;
+}
+.theme-orchid .scene { background: #081811 url("/scenes/orchid.webp") center/cover; }
+.theme-orchid .voyage-clock {
+  left: 73%;
+  top: 44%;
+  transform: translate(-50%,-50%);
+  font-size: 6.05rem;
+  text-shadow: 0 0 .24em #dbbf6b28;
+}
+.theme-orchid .voyage-clock i { font-size: .72em; align-self: center; color: var(--accent); }
+.theme-orchid .voyage-clock small {
+  margin-left: .38em;
+  font-size: .36em;
+  border-bottom: 1px solid #c49953;
+  padding-bottom: .1em;
+}
+.theme-orchid[data-music=true] .voyage-clock { transform: translate(-50%,-62%) scale(.86); }
+.theme-orchid .theme-alert { left: 2.4rem; right: auto; background: #0c211cf5; }
+.orchid-gilt { position: absolute; inset: 0; transition: transform .65s var(--ease); }
+.theme-orchid[data-music=true] .orchid-gilt { transform: translateY(-.72rem); }
+.morpho {
+  position: absolute;
+  width: 8.75rem;
+  aspect-ratio: 3/2;
+  left: 24%;
+  top: 16%;
+  perspective: 24rem;
+  transform: rotate(15deg);
+  animation: orchid-visit 13s ease-in-out -2s infinite;
+}
+.morpho::before, .morpho::after {
+  content: "";
+  position: absolute;
+  inset: 0 50% 0 0;
+  background: url("/scenes/morpho.webp") left center/200% 100%;
+  transform-origin: right center;
+  animation: wing-fold 1.44s ease-in-out infinite;
+}
+.morpho::after {
+  inset: 0 0 0 50%;
+  background-position: right center;
+  transform-origin: left center;
+  --fold: -64deg;
+}
+.morpho.distant {
+  width: 4.2rem;
+  left: 11%;
+  top: 37%;
+  animation: orchid-hover 9s ease-in-out -3s infinite;
+}
+.morpho.distant::before, .morpho.distant::after { animation-duration: .93s; }
+@keyframes orchid-visit {
+  0%,100% { transform: translate(0,0) rotate(16deg); }
+  26% { transform: translate(4.9rem,1.6rem) rotate(34deg) scale(.85); }
+  54% { transform: translate(3.2rem,4.2rem) rotate(-27deg) scale(.88); }
+  72% { transform: translate(-1.2rem,2.1rem) rotate(-39deg); }
+}
+@keyframes orchid-hover {
+  0%,100% { transform: translate(-3rem,0) rotate(22deg); }
+  38% { transform: translate(1rem,-4rem) rotate(-8deg); }
+  72% { transform: translate(-3.6rem,-5.8rem) rotate(-43deg); }
+}
+@keyframes wing-fold {
+  0%,68%,100% { transform: rotateY(0); }
+  31% { transform: rotateY(var(--fold,64deg)); }
+}
+
+/* 光景 04 · 月面巡航 */
+.theme-lunar {
+  --ink: #f1f2f2;
+  --accent: #ff8a3e;
+  --muted: #a0acbf;
+  --line-x: 5%;
+  --line-w: 55%;
+  --line-y: 7.72rem;
+}
+.theme-lunar .scene { background: #020202 url("/scenes/lunar.webp") center/cover; }
+.theme-lunar .voyage-clock {
+  left: 32.5%;
+  top: 32%;
+  font: 700 6.7rem/1 Arial, var(--font-sans);
+  transform: translate(-50%,-50%) scaleX(.92);
+  letter-spacing: -.045em;
+}
+.theme-lunar .voyage-clock::before {
+  content: "";
+  position: absolute;
+  top: -.55rem;
+  left: 1.5%;
+  width: 98%;
+  height: .52rem;
+  background: repeating-linear-gradient(90deg,#9c9d9e 0 1px,transparent 1px 10%) left bottom/100% 100%,
+              repeating-linear-gradient(90deg,#727377 0 1px,transparent 1px 2%) left bottom/100% 45%;
+  background-repeat: no-repeat;
+  border-right: 1px solid #aaa;
+}
+.theme-lunar .voyage-clock i { margin: 0 .03em; font-size: .9em; }
+.theme-lunar .voyage-clock small {
+  font: bold 2.6rem/1 var(--mono);
+  margin-left: .32em;
+  letter-spacing: 0;
+}
+.theme-lunar[data-music=true] .voyage-clock { transform: translate(-50%,-83%) scale(.75,.8); }
+.theme-lunar .lyric-line, .theme-lunar .instrumental-title { font-family: var(--font-sans); }
+.theme-lunar .theme-alert { background: #19191bef; border-radius: .15rem; }
+.rover-drive { transform: translate(455px,287px); animation: lunar-trek 24s linear -15.4s infinite; }
+.rover-gear, .rover-wheel, .rover-dish, .rover-frame { transform-box: view-box; }
+.rover-gear { transform-origin: 0 0; transform: translateY(23px); transition: transform .6s var(--ease); }
+.theme-lunar[data-music=true] .rover-gear { transform: translateY(23px) scale(.84); }
+.theme-lunar:not(.no-dock) .rover-gear { transform: scale(.66); }
+.rover-wheel { transform-origin: 0 0; animation: field-turn 2.31s linear infinite; }
+.theme-lunar[data-music=true] .rover-wheel { animation-duration: 1.94s; }
+.theme-lunar:not(.no-dock) .rover-wheel { animation-duration: 1.52s; }
+.rover-frame { transform-origin: 78px -21px; animation: moon-suspension 1.26s ease-in-out infinite; }
+.rover-dish { transform-origin: 49px -93px; animation: dish-scan 6s ease-in-out infinite alternate; }
+@keyframes lunar-trek {
+  0% { transform: translate(-172px,282px); }
+  32% { transform: translate(145px,279px); }
+  60% { transform: translate(422px,287px); }
+  85% { transform: translate(670px,278px); }
+  100% { transform: translate(818px,284px); }
+}
+@keyframes moon-suspension {
+  0%,100% { transform: rotate(-.8deg); }
+  41% { transform: translateY(-1.6px) rotate(.9deg); }
+  77% { transform: translateY(.4px); }
+}
+@keyframes dish-scan { from { transform: rotate(-8deg); } to { transform: rotate(37deg); } }
+
+/* 光景 05 · 霓虹夜班 */
+.theme-nightline {
+  --ink: #dcffff;
+  --accent: #ff94c7;
+  --muted: #c9bbe2;
+  --line-x: 49%;
+  --line-w: 50%;
+  --line-y: 6.7rem;
+}
+.theme-nightline .scene { background: #231033 url("/scenes/nightline.webp") center/cover; }
+.theme-nightline .voyage-clock {
+  top: 25%;
+  left: 73%;
+  transform: translate(-50%,-50%) skewX(-11deg) scaleX(.89);
+  font: 900 6.1rem/1 Arial, var(--font-sans);
+  letter-spacing: -.05em;
+  text-shadow: 0 .025em #0dd8e9, 0 .07em #831477, 0 0 .17em #00ddef6e;
+}
+.theme-nightline .voyage-clock i { margin: 0 .045em; align-self: center; font-size: .73em; }
+.theme-nightline .voyage-clock small {
+  font-size: .48em;
+  margin-left: .3em;
+  letter-spacing: -.04em;
+  color: #ffcca1;
+  text-shadow: 0 .065em #ff3d86, 0 0 .26em #ff305c;
+}
+.theme-nightline .voyage-clock::after {
+  content: "";
+  position: absolute;
+  left: 2%;
+  width: 101%;
+  bottom: -.42rem;
+  height: .32rem;
+  background: repeating-linear-gradient(110deg,#ff5ca7 0 .47rem,transparent .47rem .74rem) left/20% 100% no-repeat,
+              linear-gradient(90deg,#ff55ad,#7742ba 76%,#45faff) right/78% 100% no-repeat;
+}
+.theme-nightline[data-music=true] .voyage-clock { transform: translate(-50%,-81%) skewX(-11deg) scale(.74,.8); }
+.theme-nightline .voyage-music { text-shadow: 0 1px 4px #1a0a36; }
+.theme-nightline .lyric-line, .theme-nightline .instrumental-title { font-family: var(--font-sans); font-weight: 600; }
+.theme-nightline .theme-alert { left: 2.4rem; right: auto; background: #160b2cec; }
+.skyway {
+  position: absolute;
+  inset: 71.5% -100% 0 0;
+  background: url("/scenes/nightline.webp") left bottom/50% 22.5rem repeat-x;
+  animation: guard-rail 3.6s linear infinite;
+}
+@keyframes guard-rail { to { transform: translateX(-50%); } }
+.hover-cab {
+  position: absolute;
+  top: 48%;
+  left: 12%;
+  width: 21rem;
+  height: 7rem;
+  background: url("/scenes/taxi.webp") center/contain no-repeat;
+  animation: night-shift 14s ease-in-out -3.8s infinite;
+  transition: top .6s var(--ease), scale .6s var(--ease);
+}
+.theme-nightline[data-music=true] .hover-cab { top: 55.5%; }
+.theme-nightline[data-music=true]:not(.no-dock) .hover-cab { scale: .79; transform-origin: top center; }
+.hover-cab::before, .hover-cab::after {
+  content: "";
+  position: absolute;
+  right: 96%;
+  top: 45%;
+  width: 42%;
+  height: 16%;
+  transform-origin: right;
+  background: radial-gradient(ellipse 90% 50% at 100% 50%,#fff 1%,#83faff 14%,#1e7fffaa 45%,transparent);
+  animation: jet-trail .56s ease-in-out infinite alternate;
+}
+.hover-cab::after { top: 62%; animation-delay: -.28s; }
+.hover-cab i {
+  position: absolute;
+  top: 83%;
+  left: 13%;
+  width: 26%;
+  height: 23%;
+  background: radial-gradient(ellipse,#6affff99, #2199fe55 28%, transparent 68%);
+}
+.hover-cab i + i { left: 68%; }
+@keyframes night-shift {
+  0%,100% { transform: translate(-1.2rem,0) rotate(-2deg); }
+  28% { transform: translate(4rem,-1.4rem) rotate(1deg); }
+  54% { transform: translate(8rem,.45rem) rotate(-1.4deg); }
+  80% { transform: translate(3rem,-.48rem) rotate(1.5deg); }
+}
+@keyframes jet-trail { from { transform: scaleX(.72); } to { transform: scaleX(1.08); } }
+.city-streaks {
+  position: absolute;
+  width: 12rem;
+  height: 1px;
+  top: 84%;
+  left: 100%;
+  background: linear-gradient(90deg, #dcfaff, #7decff70, transparent);
+  box-shadow: 16rem -5.2rem .1rem #fe56c6, -12rem 1.8rem .2rem #fff9;
+  animation: neon-pass 2.25s linear infinite;
+}
+@keyframes neon-pass { to { transform: translateX(-81rem); } }
+
+/* 光景 06 · 摇滚弹珠 */
+.theme-pinball {
+  --ink: #ffda8b;
+  --accent: #ff7335;
+  --muted: #db9d66;
+  --line-x: 5.6%;
+  --line-w: 39.5%;
+  --line-y: 10.35rem;
+  --rally: 4.6s;
+}
+.theme-pinball .scene { background: #19181a url("/scenes/pinball.webp") center/cover; }
+.theme-pinball .voyage-clock {
+  left: 25.35%;
+  top: 47.4%;
+  align-items: center;
+  transform: translate(-50%,-50%);
+  font: 3.4rem/1 "ClockPixel", monospace;
+  text-shadow: 0 0 .06em #ff9428, 0 0 .25em #ff430692;
+  -webkit-mask-image: radial-gradient(circle,#000 55%,#0006 70%);
+  -webkit-mask-size: .18rem .18rem;
+  mask-image: radial-gradient(circle,#000 55%,#0006 70%);
+  mask-size: .18rem .18rem;
+}
+.theme-pinball .voyage-clock i { margin: 0 .02em; }
+.theme-pinball .voyage-clock small { font-size: .55em; margin-left: .38em; }
+.theme-pinball[data-music=true] .voyage-clock { transform: translate(-50%,-116%) scale(.82); }
+.theme-pinball .lyric-line, .theme-pinball .instrumental-title { font: 600 1.32rem/1.3 var(--font-sans); }
+.theme-pinball .instrumental-artist { font: .82rem/1.3 var(--font-sans); }
+.theme-pinball .dock-stage { left: 2%; width: 47%; bottom: .65rem; }
+.theme-pinball .theme-alert { background: #140e09f5; }
+.theme-pinball .g-rail-fill { background: repeating-linear-gradient(90deg,#ff852a 0 .34rem,transparent .34rem .44rem); }
+.arcade-glass { position: relative; }
+/* 同一张台面贴图裁出活动挡杆，底部暗槽留在原处。 */
+.arcade-paddles { position: absolute; inset: 0; }
+.arcade-paddles i, .arcade-paddles::before, .arcade-paddles::after {
+  position: absolute;
+  left: 29.5rem;
+  top: 17.75rem;
+  width: 7rem;
+  height: 4rem;
+  clip-path: polygon(3% 35%,7% 17%,18% 6%,29% 9%,93% 56%,100% 74%,96% 90%,86% 96%,14% 63%,7% 57%);
+}
+.arcade-paddles::before, .arcade-paddles::after { content: ""; background: #130e09; }
+.arcade-paddles i {
+  z-index: 1;
+  background: url("/scenes/pinball.webp") -29.5rem -17.75rem/50rem 22.5rem;
+  transform-origin: 18% 35%;
+  animation: paddle-hit var(--rally) linear infinite;
+}
+.arcade-paddles i + i, .arcade-paddles::after {
+  left: 40.25rem;
+  clip-path: polygon(1% 74%,6% 56%,75% 4%,89% 4%,99% 17%,96% 40%,89% 56%,11% 96%,4% 90%);
+}
+.arcade-paddles i + i {
+  background-position-x: -40.25rem;
+  transform-origin: 84% 30%;
+  animation-delay: calc(var(--rally) * -.57);
+  --strike: 22deg;
+}
+@keyframes paddle-hit {
+  0%,57%,65%,100% { transform: none; }
+  60% { transform: rotate(var(--strike,-22deg)); }
+}
+.silver-ball { transform: translate(591px,175px); animation: pinball-path var(--rally) linear infinite; }
+@keyframes pinball-path {
+  0%,100% { transform: translate(665px,310px); }
+  17% { transform: translate(526px,100px); }
+  31% { transform: translate(686px,150px); }
+  47% { transform: translate(501px,220px); }
+  57% { transform: translate(566px,312px); }
+  74% { transform: translate(605px,27px); }
+  86% { transform: translate(686px,135px); }
+}
+.arcade-bumper { opacity: 0; animation: target-hit var(--rally) linear infinite; }
+.arcade-bumper:nth-child(2) { animation-name: double-hit; }
+.arcade-bumper:nth-child(3) { animation-delay: calc(var(--rally) * .3); }
+@keyframes target-hit { 0%,16%,25%,100% { opacity: 0; } 17% { opacity: 1; } }
+@keyframes double-hit { 0%,30%,39%,85%,94%,100% { opacity: 0; } 31%,86% { opacity: 1; } }
+.arcade-bulbs { animation: arcade-light 1.16s ease-in-out infinite alternate; }
+@keyframes arcade-light { from { opacity: .18; } to { opacity: .77; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .mill-fan, .valley-birds, .winter *, .morpho, .morpho.distant, .morpho::before, .morpho::after,
+  .rover-drive, .rover-frame, .rover-dish, .rover-wheel, .skyway, .hover-cab, .hover-cab::before,
+  .hover-cab::after, .city-streaks, .silver-ball, .arcade-bumper, .arcade-bulbs, .arcade-paddles i { animation: none; }
+}

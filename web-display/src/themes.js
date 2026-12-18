@@ -16,6 +16,12 @@ export const VALID_THEME_IDS = [
   "orbit",
   "rainshop",
   "airmail",
+  "windmill",
+  "changan",
+  "orchid",
+  "lunar",
+  "nightline",
+  "pinball",
 ];
 
 export function normalizeThemeId(raw) {
@@ -898,6 +904,231 @@ function mailPlane() {
   </svg>`;
 }
 
+// 光景 01 · 木格帆共用同一根轴，燕群从表盘上方穿过。
+function windmillScene() {
+  return `<svg viewBox="0 0 800 360" aria-hidden="true">
+    <defs>
+      <linearGradient id="millCloth" x2="1" y2=".4">
+        <stop stop-color="#e7a865"/><stop offset=".45" stop-color="#ffefc5"/><stop offset="1" stop-color="#fff9de"/>
+      </linearGradient>
+      <g id="millSail" stroke="#553021" stroke-linejoin="round">
+        <path fill="#76432a" d="M-3 1l1-116h4L4 1Z"/><path stroke="#edb573" d="M0-12v-103"/>
+        <path fill="url(#millCloth)" d="M2-32l18-5 6-76H2Z"/>
+        <path stroke="#ad4421" stroke-width="5" d="M3-106h22M3-99h21"/>
+        <path fill="none" stroke-width="1.35" d="M2-32l18-5 6-76H2M6-33l2-80m5 78 4-78M-6-113h33M-6-91h30M-6-69h28M-6-47h26M-5-36v-77"/>
+        <path fill="none" stroke-width=".75" d="M-6-102h31M-6-80h28M-6-58h27M-6-36h25M-3-17l23-20"/>
+        <path stroke="#181b21" stroke-width="3" d="M-3-23h6m-6 5h6M-4-8h8"/>
+      </g>
+      <path id="swallow" d="M0 0Q-5-9-15-7Q-7-5-1 3L1 3Q5-5 14-7Q6-8 0 0M-1 2l-3 6 4-4 4 4-3-6Z"/>
+    </defs>
+    <g transform="translate(600.6 146.4)">
+      <g class="mill-fan">
+        <use href="#millSail"/><use href="#millSail" transform="rotate(90)"/>
+        <use href="#millSail" transform="rotate(180)"/><use href="#millSail" transform="rotate(270)"/>
+      </g>
+      <circle r="9" fill="#37251c" stroke="#b7763f"/><circle r="6" fill="#b95d29" stroke="#f6c487"/>
+      <circle r="3.2" fill="#412821"/><path d="M-2-1L0-2" stroke="#ffefcf"/>
+    </g>
+    <g class="valley-birds" fill="#18304a">
+      <use href="#swallow" transform="rotate(-13)"/><use href="#swallow" transform="translate(32 13) scale(.66) rotate(7)"/>
+      <use href="#swallow" transform="translate(56 -4) scale(.5) rotate(18)"/>
+    </g>
+  </svg>`;
+}
+
+// 光景 02 · 保留原主题编号，沿用已保存的选项。远侧两条腿稍早落地。
+function snowfoxScene() {
+  const legs = `
+    <g class="fox-thigh">
+      <path fill="currentColor" d="M-13-2Q-11-15 2-13Q16-9 12 6L6 22Q2 28-5 23L-12 10Z"/>
+      <g transform="translate(0 20)"><g class="fox-shin">
+        <path fill="#a43219" d="M-5-3Q1-8 6-2L3 19H-3Z"/>
+        <path fill="#371e29" d="M-4 6L0 11 4 7Q2 13 3 20Q0 25-3 20Z"/>
+        <g transform="translate(0 19)"><g class="fox-hock">
+          <path fill="#261b2a" d="M-3-1Q0-5 3-1L2 14H-2Z"/>
+          <path class="fox-toes" d="M-2 13Q-1 11 3 12Q10 13 7 16Q4 18-2 16Z"/>
+        </g></g>
+      </g></g>
+    </g>
+    <g transform="translate(59 1)"><g class="fox-fore">
+      <path fill="currentColor" d="M-11-5Q0-13 10-4L5 20Q1 26-5 21L-10 7Z"/>
+      <g transform="translate(0 19)"><g class="fox-paw">
+        <path fill="#cb441b" d="M-5 0Q0-5 5 0L3 15H-4Z"/>
+        <path fill="#281b28" d="M-5 5L-2 9 0 5 2 8 4 4Q2 17 2 26H-2Z"/>
+        <path class="fox-toes front" d="M-2 25Q-1 22 3 24Q10 25 8 28Q6 30 0 29Q-3 29-2 25Z"/>
+      </g></g>
+    </g></g>`;
+  return `<svg class="winter" viewBox="0 0 800 360" aria-hidden="true">
+    <defs>
+      <linearGradient id="foxCoat" x2=".18" y2="1">
+        <stop stop-color="#ffbf63"/><stop offset=".25" stop-color="#ff8122"/><stop offset=".65" stop-color="#ef4f11"/><stop offset="1" stop-color="#a92d1c"/>
+      </linearGradient>
+      <linearGradient id="foxBrush" x2=".22" y2=".97">
+        <stop stop-color="#ffb03c"/><stop offset=".5" stop-color="#ff6718"/><stop offset="1" stop-color="#af291a"/>
+      </linearGradient>
+      <radialGradient id="foxAurora" cy=".52" r=".5">
+        <stop stop-color="#80ffdc" stop-opacity=".7"/><stop offset="1" stop-color="#85ffd7" stop-opacity="0"/>
+      </radialGradient>
+      <pattern id="foxSnow" width="184" height="136" patternUnits="userSpaceOnUse" fill="#daefff">
+        <circle cx="17" cy="34" r="1.25"/><circle cx="74" cy="15" r=".65"/><circle cx="128" cy="89" r=".9"/>
+        <circle cx="93" cy="54" r=".8"/><circle cx="167" cy="48" r="1.45"/><circle cx="53" cy="112" r=".9"/>
+      </pattern>
+      <pattern id="foxDrift" width="190" height="60" patternUnits="userSpaceOnUse">
+        <path fill="#dcefff" d="M17 12q30-5 61-2zm84 22q26-5 71-4zm-44 9 32-2-17 3Z"/>
+        <path fill="#4765af" d="M20 26q35 4 85-1l-21 4Zm114-19 25-2-9 2Z"/>
+      </pattern>
+      <path id="winterStar" d="M0-6Q0 0 5 0Q0 0 0 6Q0 0-5 0Q0 0 0-6" fill="#fff3c4"/>
+    </defs>
+    <g class="polar-light" fill="url(#foxAurora)">
+      <ellipse cx="646" cy="27" rx="95" ry="19" transform="rotate(-24 646 27)"/>
+      <ellipse cx="700" cy="69" rx="82" ry="11" transform="rotate(-23 700 69)"/>
+    </g>
+    <g class="polar-stars"><use href="#winterStar" x="397" y="46"/><use href="#winterStar" x="488" y="106"/><use href="#winterStar" x="85" y="175"/></g>
+    <path class="fox-drift" fill="url(#foxDrift)" opacity=".34" d="M0 300H1000V350H0Z"/>
+    <g transform="translate(484 318) scale(1.1)">
+      <g class="fox-run">
+        <ellipse class="fox-shadow" cx="19" cy="1" rx="80" ry="3.6" fill="#173977" opacity=".5"/>
+        <g class="fox-bound">
+          <g class="fox-far">${legs}</g>
+          <g class="fox-tail">
+            <path fill="url(#foxBrush)" d="M5-10C-21-10-29-35-70-22L-66-25Q-85-18-98-27Q-90-11-74-5L-80-6Q-60 7-34 2L-40 6Q-17 3 2 8Z"/>
+            <path fill="#fff4dc" d="M-98-27Q-85-18-70-22L-66-25L-52-25L-65-18L-57-19L-64-12L-53-11L-60-7L-48 3Q-67 2-80-6L-74-5Q-90-11-98-27Z"/>
+            <path fill="#9b2b1c" opacity=".65" d="M-58-10Q-39-5-28-8L-34-6Q-13-9 0 3Q-27-3-40 0Z"/>
+            <path fill="#ffb440" d="M-62-19Q-47-26-26-16L-39-18L-33-15L-47-18L-44-16Z"/>
+            <path fill="#eebf9d" d="M-87-16Q-74-9-64-10L-68-8L-59-7L-65-5L-54 0Q-75-3-87-16Z"/>
+          </g>
+          <path fill="url(#foxCoat)" d="M-14 4Q-13-16 7-16C30-16 44-11 61-21L57-17L76-25L82 0Q79 20 58 19C30 18 29 9 7 12L-8 15Z"/>
+          <path fill="#ffe7c1" d="M1 11Q15 6 34 10L30 8Q46 12 58 7L63 18Q49 22 31 15L34 17Q18 10 1 11Z"/>
+          <g color="#eb5016">${legs}</g>
+          <path fill="url(#foxCoat)" d="M-14-2Q-6-18 12-15L39-12L27-10L32-6Q15-11 16 1L13-3Q7 7-4 5L-1 2Z"/>
+          <path fill="#ffb14e" d="M-10-9Q0-20 20-15L33-13Q9-15 4-10L6-13Z"/>
+          <path fill="#c03918" d="M14 0Q27-4 41 1L34 0L41 4L26 0L31 3Z"/>
+          <path fill="#ffda82" d="M-7-12L4-17L2-15L13-16L7-14L18-14L-1-13Z"/>
+          <g class="fox-head">
+            <path fill="#54202a" d="M81-24L91-39Q94-30 91-21Z"/>
+            <path fill="url(#foxCoat)" d="M43-9L56-19L52-20L70-25Q78-30 90-26L97-19L110-15Q101-8 89-7L76 8L74 4L67 16L60 11L56 3L50 4L54-6Z"/>
+            <path fill="#fff1d4" d="M60-7L72-8L68-11Q78-13 85-11L109-16Q103-7 89-6L78 5L77 1L70 16L68 11L64 15L65 5L60 7L64-2Z"/>
+            <path fill="#aa321d" d="M84-25L69-23L56-14L64-15L59-9L72-17L76-13Z"/>
+            <path fill="#fd8325" d="M74-17Q66-25 67-40Q77-36 85-25Z"/>
+            <path fill="#351c28" d="M76-20Q69-26 67-40Q75-37 79-32L73-34L82-26Z"/>
+            <path fill="#ffcd87" d="M78-23L73-33L82-26Z"/>
+            <path fill="#191930" d="M86-19Q90-22 94-19Q92-13 86-19M104-16Q113-20 110-14L107-13Z"/>
+            <circle cx="91" cy="-19" r="1" fill="#fff4d2"/>
+            <path d="M85-22l5-1M69-5l-4 5m6-3-3 7M97-10l-9 2m8-1-5 3" stroke="#ffd593" stroke-width=".8"/>
+            <path d="M95-11Q100-10 107-14" stroke="#53282c" stroke-width=".9" fill="none"/>
+          </g>
+        </g>
+        <g class="fox-spray" fill="#e0f2ff">
+          <circle cx="-30" cy="-6" r="1.5"/><circle cx="-43" cy="-13" r="1.1"/><circle cx="-24" cy="-10" r="1.2"/>
+          <path d="M-42-4l17 2 19 4h-28l-18-3 14 1Z"/>
+        </g>
+      </g>
+    </g>
+    <path class="forest-flakes" fill="url(#foxSnow)" opacity=".6" d="M0-136H990V360H0Z"/>
+  </svg>`;
+}
+
+// 光景 03 · 左右翅膀从同一张透明贴图取样，以身体中轴为铰点。
+function orchidScene() {
+  return `<div class="morpho" aria-hidden="true"></div><div class="morpho distant" aria-hidden="true"></div>
+    <svg class="orchid-gilt" viewBox="0 0 800 360" aria-hidden="true">
+      <defs>
+        <g id="goldLeaf" stroke="#c6a15d" stroke-width=".8" fill="none">
+          <path d="M0 0C-35-25-57 12-87-1S-118-2-154-6M-13-5Q-32-16-44-10C-71 3-56 7-102-5M-32-8Q-40-24-57-19Q-45-9-32-8Z"/>
+          <path d="M-22-6q-4-20-15-19q2 11 15 19m-32 5q-10 12-21 7q8-6 21-7m-42-3q-4-10-15-8q8 7 15 8" fill="#b89253"/>
+          <circle cx="-134" cy="-5" r="1.8" fill="#f8d877"/>
+        </g>
+      </defs>
+      <g transform="translate(584 93)">
+        <use href="#goldLeaf"/><use href="#goldLeaf" transform="scale(-1 1)"/>
+        <path d="M0 1Q-14-12 0-28Q14-12 0 1Z" fill="#225959" stroke="#edc77d"/><path d="M0-22L3-12 0-3-3-12Z" fill="#afe7dc"/>
+      </g>
+    </svg>`;
+}
+
+// 光景 04 · 三组轮毂按轮周与行程同步，车架独立随地势俯仰。
+function lunarScene() {
+  return `<svg viewBox="0 0 800 360" aria-hidden="true">
+    <defs>
+      <linearGradient id="roverFoil" x2=".9" y2=".3">
+        <stop stop-color="#66431e"/><stop offset=".12" stop-color="#ffcb63"/><stop offset=".24" stop-color="#ae6b13"/>
+        <stop offset=".4" stop-color="#fff0a7"/><stop offset=".62" stop-color="#d48021"/><stop offset=".8" stop-color="#ffc559"/><stop offset="1" stop-color="#77410f"/>
+      </linearGradient>
+      <g id="roverWheel">
+        <circle r="14.7" fill="#09090b" stroke="#b6b5b1" stroke-width="1.5" stroke-dasharray="1 2"/>
+        <circle r="11.6" stroke="#797978" stroke-width="3.5" stroke-dasharray="1 1.8"/>
+        <circle r="8.5" fill="#55575a" stroke="#e0dbcc"/>
+        <path d="M-8 0H8M0-8V8M-6-6 6 6M-6 6 6-6" stroke="#101013" stroke-width="2.3"/>
+        <circle r="4.5" fill="url(#roverFoil)" stroke="#252422"/><circle r="2"/>
+      </g>
+      <path id="filmCross" d="M-6 0H6M0-6V6"/>
+    </defs>
+    <g fill="none" stroke="#d0d7df" opacity=".6" stroke-width=".8">
+      <use href="#filmCross" x="51" y="39"/><use href="#filmCross" x="51" y="206"/>
+      <use href="#filmCross" x="750" y="39"/><use href="#filmCross" x="750" y="206"/>
+      <use href="#filmCross" x="470" y="39"/><use href="#filmCross" x="470" y="206"/>
+      <path d="M561 39h-11v11m134-11h11v11M550 169v11h11m123 0h11v-11" stroke="#ff913b"/>
+    </g>
+    <g class="rover-drive"><g class="rover-gear">
+      <path fill="#08080bdd" d="M15 0l27-8 91 1 79 4-26 3 34 3-95 2-29-2-37 3Z"/>
+      <g class="rover-frame" stroke="#1b1a1c" stroke-linejoin="round">
+        <path d="M18-28l18-14h81l22 19-12 1-19-10H41l-15 9Z" fill="#aaa9a8" stroke-width="2"/>
+        <path d="M34-40h88l-9 12H37Z" fill="#141316"/>
+        <path d="M31-66l80-1 13 9v24H31Z" fill="url(#roverFoil)" stroke-width="1.5"/>
+        <path d="M29-65h77v7H29zm-9 6h16v19H20zm84 0h25v19h-25Z" fill="#efebe1"/>
+        <path d="M40-62v26m5-26v28m27-30v28m5-27v29m22-29v28M24-56v12m4-12v12m4-12v12" stroke-width="2"/>
+        <path d="M36-39l36-17-17 19 35-17 8 12m-61-8 35 11m34-16h17v4h-17Z" stroke="#fff4ce" opacity=".66" fill="none"/>
+        <path d="M31-69H8v-3h101v4H31Z" fill="#ced6de"/>
+        <path d="M12-72l10-12h73l10 12Z" fill="#192944" stroke="#efe6cf"/>
+        <path d="M21-78h79m-70-6-6 12m17-12-3 12m15-12v12m13-12 2 12m11-12 5 12" stroke="#92a8bf" stroke-width=".8"/>
+        <path d="M92-69l-4-45h5l5 45Z" fill="#d5d2c8"/>
+        <path d="M81-119h26v12H81Z" fill="#f5f1e8"/><path d="M99-118h10v10H99Z" fill="#0e1011"/>
+        <circle cx="105" cy="-114" r="2.5" fill="#7daccb"/><path d="M92-111l-6 17 9 8" fill="none" stroke="#735331" stroke-width="2"/>
+        <path d="M49-73v-21l-12-15m12 16 9-15" fill="none" stroke="#aaa" stroke-width="2"/>
+        <g class="rover-dish">
+          <path d="M29-97l32-19Q59-85 29-97Z" fill="#d7dbd8"/>
+          <path d="M29-97l10-20 22 1m-22-1 13 20" stroke="#d0d1ce" stroke-width="1.3" fill="none"/>
+          <circle cx="39" cy="-117" r="3" fill="url(#roverFoil)"/>
+        </g>
+        <path d="M26-16l34-24 18 25 22-25 30 24" fill="none" stroke-width="6"/>
+        <path d="M26-18l34-24 18 25 22-25 30 24" fill="none" stroke="#c4bcb1" stroke-width="2.5"/>
+        <path d="M127-54q18-1 16 16l10 5-3 5-13-5-4-14h-6Z" fill="#b1aba0"/>
+        <circle cx="125" cy="-46" r="2" fill="#fb7431"/>
+      </g>
+      ${[26,78,130].map(x => `<g transform="translate(${x} -15)"><g class="rover-wheel"><use href="#roverWheel"/></g></g>`).join("")}
+    </g></g>
+  </svg>`;
+}
+
+// 光景 05 · 护栏、车身和喷流分别运动。
+function nightlineScene() {
+  return `<div class="skyway" aria-hidden="true"></div><div class="hover-cab" aria-hidden="true"><i></i><i></i></div>
+    <div class="city-streaks" aria-hidden="true"></div>`;
+}
+
+// 光景 06 · 弹珠的接触点与三只靶灯共用一个循环。
+function pinballScene() {
+  return `<div class="arcade-paddles" aria-hidden="true"><i></i><i></i></div>
+    <svg class="arcade-glass" viewBox="0 0 800 360" aria-hidden="true">
+    <defs>
+      <radialGradient id="steelBall" cx=".32" cy=".24" r=".8">
+        <stop stop-color="#fff"/><stop offset=".2" stop-color="#e0faff"/><stop offset=".46" stop-color="#92a6bc"/>
+        <stop offset=".51" stop-color="#21334e"/><stop offset=".74" stop-color="#0b101c"/><stop offset=".94" stop-color="#fab95c"/><stop offset="1" stop-color="#6a351a"/>
+      </radialGradient>
+      <radialGradient id="targetLamp"><stop stop-color="#fff"/><stop offset=".35" stop-color="#ffeda1" stop-opacity=".9"/><stop offset="1" stop-color="#ff4500" stop-opacity="0"/></radialGradient>
+    </defs>
+    <g fill="url(#targetLamp)">
+      <circle class="arcade-bumper" cx="503" cy="51" r="65"/>
+      <circle class="arcade-bumper" cx="738" cy="146" r="65"/>
+      <circle class="arcade-bumper" cx="448" cy="229" r="65"/>
+      <g class="arcade-bulbs"><circle cx="136" cy="46" r="34"/><circle cx="328" cy="45" r="34"/><circle cx="125" cy="310" r="34"/><circle cx="286" cy="310" r="34"/></g>
+    </g>
+    <g class="silver-ball"><circle cx="2" cy="4" r="13" fill="#17040090"/><circle r="12" fill="url(#steelBall)" stroke="#3e3227"/>
+      <path d="M-7-5q4-5 10-4l-2 3-7 3Z" fill="white"/><path d="M-9 4l4 4m11-9 4-2" stroke="#f4e5ba" stroke-width="1.4"/>
+    </g>
+  </svg>`;
+}
+
 function panorama(id) {
   if (id === "lange") return buildLangeDialSVG();
   if (id === "song") return riverScene();
@@ -908,6 +1139,12 @@ function panorama(id) {
   if (id === "tape") return cassetteScene();
   if (id === "rainshop") return rainshopScene();
   if (id === "airmail") return airmailScene();
+  if (id === "windmill") return windmillScene();
+  if (id === "changan") return snowfoxScene();
+  if (id === "orchid") return orchidScene();
+  if (id === "lunar") return lunarScene();
+  if (id === "nightline") return nightlineScene();
+  if (id === "pinball") return pinballScene();
   return `<div class="starlight" aria-hidden="true"><i></i><i></i><i></i></div>
     <div class="saturn-orbit" aria-hidden="true">
       <div class="moon-path"><i></i></div><div class="moon-path ice"><i></i></div>
@@ -915,9 +1152,9 @@ function panorama(id) {
     <div class="meteor" aria-hidden="true"></div>`;
 }
 
-function voyageTheme(id) {
+function voyageTheme(id, sceneClass = "scene") {
   return `<main class="screen theme-${id} voyage no-dock" data-theme="${id}" data-music="false">
-    <div class="scene">
+    <div class="${sceneClass}">
       ${panorama(id)}
       <time class="voyage-clock" aria-label="当前时间">
         <span data-clock-hh></span><i>:</i><span data-clock-mm></span>
@@ -947,6 +1184,7 @@ export function buildThemeMarkup(themeId) {
   const id = normalizeThemeId(themeId);
 
   if (["lange", "song", "leica", "deco", "whale", "mesa", "tape", "orbit", "rainshop", "airmail"].includes(id)) return voyageTheme(id);
+  if (["windmill", "changan", "orchid", "lunar", "nightline", "pinball"].includes(id)) return voyageTheme(id, "scene tableau");
 
   // 0. 经典高定灵动岛（保留完整弹簧灵动岛与月光环绕流光切角，平滑无跳变过渡）
   if (id === "island") {

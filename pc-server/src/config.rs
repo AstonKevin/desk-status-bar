@@ -12,6 +12,7 @@ pub const DEFAULT_THEME: &str = "island";
 pub const VALID_THEMES: &[&str] = &[
     "island", "lange", "nixie", "song", "leica", "deco", "solari", "opera", "mcintosh",
     "whale", "mesa", "tape", "orbit", "rainshop", "airmail",
+    "windmill", "changan", "orchid", "lunar", "nightline", "pinball",
 ];
 
 pub fn is_valid_theme(id: &str) -> bool {

@@ -306,6 +306,18 @@ h2{ font-size: 18px; letter-spacing: .02em }
   background: url("/scenes/zeppelin.webp") 36% 45%/134% auto no-repeat,
     #95d8ee url("/scenes/airmail.webp") 82% center/cover;
 }
+.theme-card:nth-child(16):before{ background: #155783 url("/scenes/windmill.webp") 95% center/cover }
+.theme-card:nth-child(17):before{ background: #071c49 url("/scenes/snowfox.webp") right center/cover }
+.theme-card:nth-child(18):before {
+  background: url("/scenes/morpho.webp") 55% 28%/59% auto no-repeat,
+    #052920 url("/scenes/orchid.webp") left center/cover;
+}
+.theme-card:nth-child(19):before{ background: #010101 url("/scenes/lunar.webp") right center/cover }
+.theme-card:nth-child(20):before {
+  background: url("/scenes/taxi.webp") center 65%/96% auto no-repeat,
+    #19133d url("/scenes/nightline.webp") 13% center/cover;
+}
+.theme-card:nth-child(21):before{ background: #122a38 url("/scenes/pinball.webp") 94% center/cover }
 /* 规则、扫描结果与编辑器 */
 .app-row,.scanner-row,.form-grid,.empty-state{ padding: 16px 22px }
 .app-row + .app-row,.scanner-row + .scanner-row{ border-top: 1px solid var(--line) }
