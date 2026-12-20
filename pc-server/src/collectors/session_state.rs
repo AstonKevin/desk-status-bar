@@ -52,10 +52,11 @@ pub async fn on_session_unlock(state: Arc<AppState>) {
         return;
     }
 
-    // 仅在存在 USB 连接可能时尝试重建 adb reverse；纯蓝牙模式下静默跳过
+    // 仅在存在 USB 连接可能时尝试重建 adb reverse；纯蓝牙模式下先刷新蓝牙监听
     if state.bt_client_count() > 0 {
         return;
     }
+    state.trigger_bt_reset();
 
     let status = state.adb.connect_and_reverse().await;
     if status.connected {

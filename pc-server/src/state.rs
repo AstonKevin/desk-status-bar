@@ -3,7 +3,7 @@ use crate::config::{is_valid_theme, save_config, AppConfig, AppRule, DEFAULT_THE
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 use tokio::sync::{broadcast, Notify, RwLock};
@@ -133,6 +133,7 @@ pub struct AppState {
     pub ws_clients: AtomicUsize,
     pub bt_clients: AtomicUsize,
     pub bt_ready: AtomicBool,
+    pub bt_reset_epoch: AtomicU64,
     pub shutdown: Notify,
 }
 
@@ -153,6 +154,7 @@ impl AppState {
             ws_clients: AtomicUsize::new(0),
             bt_clients: AtomicUsize::new(0),
             bt_ready: AtomicBool::new(false),
+            bt_reset_epoch: AtomicU64::new(0),
             shutdown: Notify::new(),
         }
     }
@@ -481,6 +483,15 @@ impl AppState {
 
     pub fn is_bt_ready(&self) -> bool {
         self.bt_ready.load(Ordering::Relaxed)
+    }
+
+    /// 递增蓝牙监听重建代际号，通知 RFCOMM 服务端重新绑定端口并刷新 SDP 服务记录
+    pub fn trigger_bt_reset(&self) {
+        self.bt_reset_epoch.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn bt_reset_epoch(&self) -> u64 {
+        self.bt_reset_epoch.load(Ordering::Relaxed)
     }
 }
 

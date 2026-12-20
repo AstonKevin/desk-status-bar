@@ -399,8 +399,9 @@ async fn system_status_handler(State(state): State<Arc<AppState>>) -> impl IntoR
     }))
 }
 
-/// 手动触发重连 ADB 并重建端口转发
+/// 手动触发重建蓝牙监听与重连 ADB 端口转发
 async fn adb_reconnect_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    state.trigger_bt_reset();
     let status = state.adb.connect_and_reverse().await;
     Json(status)
 }

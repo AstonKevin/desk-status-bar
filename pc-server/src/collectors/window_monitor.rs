@@ -27,6 +27,7 @@ enum WinMonitorEvent {
     ForegroundActive { process_name: String, title: String },
     SessionLock,
     SessionUnlock,
+    PowerResume,
     UsbDeviceChanged,
     TrayLaunchApp,
     TrayReconnectAdb,
@@ -177,8 +178,16 @@ async fn run_event_consumer(state: Arc<AppState>, mut rx: mpsc::UnboundedReceive
                     crate::collectors::session_state::on_session_unlock(s).await;
                 });
             }
+            WinMonitorEvent::PowerResume => {
+                // 系统唤醒后蓝牙驱动初始化需要约 1~2 秒，稍作等待再重建 RFCOMM 与 SDP
+                let s = state.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(1500)).await;
+                    s.trigger_bt_reset();
+                });
+            }
             WinMonitorEvent::UsbDeviceChanged => {
-                // USB 热插拔瞬间会连续触发多次设备变更通知，用原子序号合并为 1.5s 后单次重连
+                // USB/蓝牙适配器热插拔或重置会连续触发设备变更，用原子序号合并为 1.5s 后单次处理
                 let current_seq = usb_reconnect_seq.fetch_add(1, Ordering::Relaxed) + 1;
                 let seq_ref = usb_reconnect_seq.clone();
                 let s = state.clone();
@@ -186,6 +195,10 @@ async fn run_event_consumer(state: Arc<AppState>, mut rx: mpsc::UnboundedReceive
                     tokio::time::sleep(Duration::from_millis(1500)).await;
                     if seq_ref.load(Ordering::Relaxed) != current_seq {
                         return;
+                    }
+                    // Intel 蓝牙适配器挂在 USB 总线上，驱动重置时顺带触发蓝牙监听自愈
+                    if s.bt_client_count() == 0 {
+                        s.trigger_bt_reset();
                     }
                     let prev = s.adb.status().await;
                     let next = s.adb.connect_and_reverse().await;
@@ -216,6 +229,7 @@ async fn run_event_consumer(state: Arc<AppState>, mut rx: mpsc::UnboundedReceive
             WinMonitorEvent::TrayReconnectAdb => {
                 let s = state.clone();
                 tokio::spawn(async move {
+                    s.trigger_bt_reset();
                     let status = s.adb.connect_and_reverse().await;
                     println!(
                         "[tray] 重连 ADB 完成: connected={}, reverse={}",
@@ -266,6 +280,9 @@ mod win32_impl {
     const WINEVENT_OUTOFCONTEXT: u32 = 0x0000;
     const WINEVENT_SKIPOWNPROCESS: u32 = 0x0002;
     const WM_COMMAND: u32 = 0x0111;
+    const WM_POWERBROADCAST: u32 = 0x0218;
+    const PBT_APMRESUMESUSPEND: usize = 0x0007;
+    const PBT_APMRESUMEAUTOMATIC: usize = 0x0012;
     const WM_DEVICECHANGE: u32 = 0x0219;
     const DBT_DEVNODES_CHANGED: usize = 0x0007;
     const DBT_DEVICEARRIVAL: usize = 0x8000;
@@ -457,6 +474,13 @@ mod win32_impl {
                 _ => {}
             }
             return LRESULT(0);
+        }
+
+        if msg == WM_POWERBROADCAST {
+            if wparam.0 == PBT_APMRESUMESUSPEND || wparam.0 == PBT_APMRESUMEAUTOMATIC {
+                emit_event(WinMonitorEvent::PowerResume);
+            }
+            return LRESULT(1);
         }
 
         if msg == WM_DEVICECHANGE {
