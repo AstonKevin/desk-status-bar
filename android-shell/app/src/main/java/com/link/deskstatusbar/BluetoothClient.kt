@@ -11,7 +11,8 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.OutputStream
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /**
  * 轻量经典蓝牙 RFCOMM 自动重连客户端（零第三方依赖）：
@@ -24,130 +25,152 @@ class BluetoothClient(
     private val onStateChanged: (connected: Boolean, statusText: String) -> Unit,
     private val onMessageLine: (jsonLine: String) -> Unit,
 ) {
-    private val running = AtomicBoolean(false)
-    private var workerThread: Thread? = null
-
-    @Volatile
-    private var activeSocket: BluetoothSocket? = null
-
-    @Volatile
-    private var activeOut: OutputStream? = null
-
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    @Volatile
+    private var workerThread: Thread? = null
+    private var activeSocket: BluetoothSocket? = null
+    private var activeOut: OutputStream? = null
+    private var pendingSync: BluetoothSocket? = null
+
+    @Synchronized
     fun start() {
-        if (!running.compareAndSet(false, true)) return
-        workerThread = Thread({ runLoop() }, "dsb-bt-client").apply {
+        if (workerThread != null) return
+        val worker = Thread({ runLoop() }, "dsb-bt-client")
+        worker.isDaemon = true
+        workerThread = worker
+        worker.start()
+    }
+
+    fun stop() {
+        val socket = synchronized(this) {
+            workerThread?.interrupt()
+            workerThread = null
+            activeOut = null
+            pendingSync = null
+            activeSocket.also { activeSocket = null }
+        }
+        closeQuietly(socket)
+    }
+
+    @Synchronized
+    fun requestSync() {
+        val socket = activeSocket ?: return
+        val out = activeOut ?: return
+        if (pendingSync === socket) return
+        pendingSync = socket
+        Thread({
+            try {
+                out.write("sync\n".toByteArray(Charsets.UTF_8))
+                out.flush()
+            } catch (_: Exception) {
+                // 旧会话的迟到错误只能关闭发起这次写入的连接。
+                closeQuietly(socket)
+            } finally {
+                synchronized(this) {
+                    if (pendingSync === socket) pendingSync = null
+                }
+            }
+        }, "dsb-bt-sync").apply {
             isDaemon = true
             start()
         }
     }
 
-    fun stop() {
-        running.set(false)
-        closeQuietly()
-        workerThread?.interrupt()
-        workerThread = null
-    }
+    private fun isCurrent() = Thread.currentThread() === workerThread
 
-    fun requestSync() {
-        val out = activeOut ?: return
-        Thread({
-            try {
-                synchronized(out) {
-                    out.write("sync\n".toByteArray(Charsets.UTF_8))
-                    out.flush()
-                }
-            } catch (_: Exception) {
-                closeQuietly()
-            }
-        }, "dsb-bt-sync").start()
+    @Synchronized
+    private fun report(connected: Boolean, text: String) {
+        if (isCurrent()) onStateChanged(connected, text)
     }
 
     @SuppressLint("MissingPermission")
     private fun runLoop() {
-        val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
-        val adapter: BluetoothAdapter? = manager?.adapter
-
-        if (adapter == null) {
-            onStateChanged(false, "本机不支持蓝牙")
-            running.set(false)
-            return
-        }
-
-        while (running.get()) {
-            if (!adapter.isEnabled) {
-                onStateChanged(false, "请开启手机蓝牙以连接电脑…")
-                sleepQuietly(RETRY_MS)
-                continue
+        val timer = ScheduledThreadPoolExecutor(1).apply { removeOnCancelPolicy = true }
+        try {
+            val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+            if (adapter == null) {
+                report(false, "本机不支持蓝牙")
+                return
             }
-
-            val candidates = try {
-                collectCandidates(adapter)
-            } catch (_: SecurityException) {
-                onStateChanged(false, "缺少蓝牙权限，点此授权")
-                sleepQuietly(RETRY_MS)
-                continue
-            }
-
-            if (candidates.isEmpty()) {
-                onStateChanged(false, "请先在系统蓝牙中与电脑配对…")
-                sleepQuietly(RETRY_MS)
-                continue
-            }
-
-            onStateChanged(false, "正在通过蓝牙连接电脑…")
-            var connectedDevice: BluetoothDevice? = null
-            var socket: BluetoothSocket? = null
-
-            for (device in candidates) {
-                if (!running.get()) break
-                val attempt = tryConnectDevice(device)
-                if (attempt != null) {
-                    connectedDevice = device
-                    socket = attempt
-                    break
-                }
-            }
-
-            if (socket == null || connectedDevice == null) {
-                onStateChanged(false, "等待电脑端启动蓝牙服务…")
-                sleepQuietly(RETRY_MS)
-                continue
-            }
-
-            // 记住上次成功连上的电脑 MAC 地址，下次优先直连
-            prefs.edit().putString(KEY_LAST_MAC, connectedDevice.address).apply()
-            activeSocket = socket
-            activeOut = try {
-                socket.outputStream
-            } catch (_: Exception) {
-                null
-            }
-
-            val hostName = connectedDevice.name?.takeIf { it.isNotBlank() } ?: "电脑"
-            onStateChanged(true, "已通过蓝牙连接 $hostName")
-
-            try {
-                val reader = BufferedReader(InputStreamReader(socket.inputStream, Charsets.UTF_8))
-                while (running.get()) {
-                    val line = reader.readLine() ?: break
-                    val trimmed = line.trim()
-                    if (trimmed.isNotEmpty()) {
-                        onMessageLine(trimmed)
+            while (isCurrent()) {
+                try {
+                    if (!adapter.isEnabled) {
+                        report(false, "请开启手机蓝牙以连接电脑…")
+                    } else {
+                        val devices = collectCandidates(adapter)
+                        if (devices.isEmpty()) {
+                            report(false, "请先在系统蓝牙中与电脑配对…")
+                        } else {
+                            report(false, "正在通过蓝牙连接电脑…")
+                            val connected = devices.any { isCurrent() && runSession(it, timer) }
+                            report(false, if (connected) "蓝牙已断开，正在重连…" else "等待电脑端启动蓝牙服务…")
+                        }
                     }
+                } catch (_: SecurityException) {
+                    report(false, "缺少蓝牙权限，点此授权")
                 }
-            } catch (_: Exception) {
-                // 蓝牙断开后静默进入重连流程
-            } finally {
-                closeQuietly()
+                if (isCurrent()) sleepQuietly(RETRY_MS)
             }
-
-            if (running.get()) {
-                onStateChanged(false, "蓝牙已断开，正在重连…")
-                sleepQuietly(RETRY_MS)
+        } finally {
+            timer.shutdownNow()
+            synchronized(this) {
+                if (isCurrent()) workerThread = null
             }
         }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun runSession(device: BluetoothDevice, timer: ScheduledThreadPoolExecutor): Boolean {
+        val socket = try {
+            device.createRfcommSocketToServiceRecord(SERVICE_UUID)
+        } catch (_: java.io.IOException) {
+            return false
+        }
+        var connected = false
+        var timeout = timer.schedule({ closeQuietly(socket) }, 15, TimeUnit.SECONDS)
+        try {
+            // 在可能阻塞的 connect 前登记，退出时可以立即取消。
+            synchronized(this) {
+                if (!isCurrent()) return false
+                activeSocket = socket
+            }
+            socket.connect()
+            val out = socket.outputStream
+            val reader = BufferedReader(InputStreamReader(socket.inputStream, Charsets.UTF_8))
+            synchronized(this) {
+                if (!isCurrent()) return false
+                activeOut = out
+                connected = true
+                prefs.edit().putString(KEY_LAST_MAC, device.address).apply()
+                val host = device.name?.takeIf { it.isNotBlank() } ?: "电脑"
+                report(true, "已通过蓝牙连接 $host")
+            }
+            while (isCurrent()) {
+                // 电脑每 25 秒发送心跳。关闭当前套接字可唤醒阻塞的 readLine。
+                timeout.cancel(false)
+                timeout = timer.schedule({ closeQuietly(socket) }, 45, TimeUnit.SECONDS)
+                val line = reader.readLine()?.trim() ?: break
+                synchronized(this) {
+                    if (isCurrent() && line.isNotEmpty()) onMessageLine(line)
+                }
+            }
+        } catch (err: SecurityException) {
+            throw err
+        } catch (_: Exception) {
+            // 断开、超时或主动停止均走统一清理流程。
+        } finally {
+            timeout.cancel(false)
+            synchronized(this) {
+                if (activeSocket === socket) {
+                    activeSocket = null
+                    activeOut = null
+                    pendingSync = null
+                }
+            }
+            closeQuietly(socket)
+        }
+        return connected
     }
 
     @SuppressLint("MissingPermission")
@@ -166,28 +189,9 @@ class BluetoothClient(
         }
     }
 
-    @SuppressLint("MissingPermission")
-    private fun tryConnectDevice(device: BluetoothDevice): BluetoothSocket? {
-        var sock: BluetoothSocket? = null
-        return try {
-            sock = device.createRfcommSocketToServiceRecord(SERVICE_UUID)
-            sock.connect()
-            sock
-        } catch (_: Exception) {
-            try {
-                sock?.close()
-            } catch (_: Exception) {
-            }
-            null
-        }
-    }
-
-    private fun closeQuietly() {
-        val sock = activeSocket
-        activeSocket = null
-        activeOut = null
+    private fun closeQuietly(socket: BluetoothSocket?) {
         try {
-            sock?.close()
+            socket?.close()
         } catch (_: Exception) {
         }
     }

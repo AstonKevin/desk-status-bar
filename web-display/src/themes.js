@@ -1486,6 +1486,14 @@ export function syncLangeClockHands(rootEl) {
   const minFloat = now.getMinutes() * 60 + secFloat;
   const hourFloat = (now.getHours() % 12) * 3600 + minFloat;
 
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    for (const [hand, angle] of [[sEl, Math.floor(secFloat) * 6], [mEl, minFloat / 10], [hEl, hourFloat / 120]]) {
+      hand.style.animation = "none";
+      hand.style.transform = "rotate(" + angle + "deg)";
+    }
+    return;
+  }
+  for (const hand of [sEl, mEl, hEl]) hand.style.transform = "";
   sEl.style.animation = `langeSweep 60s linear -${secFloat.toFixed(3)}s infinite`;
   mEl.style.animation = `langeSweep 3600s linear -${minFloat.toFixed(2)}s infinite`;
   hEl.style.animation = `langeSweep 43200s linear -${hourFloat.toFixed(2)}s infinite`;

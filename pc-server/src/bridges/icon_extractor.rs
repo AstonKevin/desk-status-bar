@@ -57,16 +57,6 @@ mod win32_impl {
         IsWindowVisible, HICON, ICONINFO,
     };
 
-    const BROWSER_NAMES: &[&str] = &[
-        "chrome.exe",
-        "msedge.exe",
-        "brave.exe",
-        "firefox.exe",
-        "opera.exe",
-        "arc.exe",
-        "vivaldi.exe",
-    ];
-
     const IGNORED_SYSTEM_SHELLS: &[&str] = &[
         "textinputhost.exe",
         "shellexperiencehost.exe",
@@ -100,7 +90,7 @@ mod win32_impl {
 
         state
             .entries
-            .sort_by(|a, b| a.process_name.to_lowercase().cmp(&b.process_name.to_lowercase()));
+            .sort_by_key(|a| a.process_name.to_ascii_lowercase());
         state.entries
     }
 
@@ -144,7 +134,7 @@ mod win32_impl {
             return BOOL(1);
         }
 
-        let is_browser = BROWSER_NAMES.iter().any(|b| *b == proc_lower);
+        let is_browser = crate::collectors::window_monitor::is_browser(&proc_lower);
         // 浏览器窗口按「进程+标题」保留不同 PWA/标签页；普通客户端按进程名去重
         let dedup_key = if is_browser {
             format!("{proc_lower}|{}", title.to_ascii_lowercase())
@@ -298,7 +288,7 @@ mod win32_impl {
             }
 
             // 兼容传统无 Alpha 通道图标：若所有 Alpha 均为 0，则结合掩码位图还原透明度
-            let has_alpha = bgra.chunks_exact(4).any(|px| px[3] != 0);
+            let has_alpha = bgra.as_chunks::<4>().0.iter().any(|px| px[3] != 0);
             if !has_alpha && !icon_info.hbmMask.0.is_null() {
                 let mut mask_bgra = vec![0u8; pixel_count * 4];
                 let mask_ok = GetDIBits(
@@ -311,20 +301,24 @@ mod win32_impl {
                     DIB_RGB_COLORS,
                 );
                 if mask_ok != 0 {
-                    for (px, mpx) in bgra.chunks_exact_mut(4).zip(mask_bgra.chunks_exact(4)) {
+                    for (px, mpx) in bgra
+                        .as_chunks_mut::<4>()
+                        .0
+                        .iter_mut()
+                        .zip(mask_bgra.as_chunks::<4>().0)
+                    {
                         px[3] = if mpx[0] > 127 { 0 } else { 255 };
                     }
                 } else {
-                    for px in bgra.chunks_exact_mut(4) {
+                    for px in bgra.as_chunks_mut::<4>().0 {
                         px[3] = 255;
                     }
                 }
             }
 
-            // BGRA -> RGBA
-            let mut rgba = Vec::with_capacity(bgra.len());
-            for px in bgra.chunks_exact(4) {
-                rgba.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
+            // 原地交换红蓝通道，避免再为整张图标分配一块缓冲区。
+            for px in bgra.as_chunks_mut::<4>().0 {
+                px.swap(0, 2);
             }
 
             if let Some(parent) = out_png_path.parent() {
@@ -340,7 +334,7 @@ mod win32_impl {
                 .write_header()
                 .map_err(|e| format!("写入 PNG 头部失败: {e}"))?;
             png_writer
-                .write_image_data(&rgba)
+                .write_image_data(&bgra)
                 .map_err(|e| format!("写入 PNG 数据失败: {e}"))?;
         }
 

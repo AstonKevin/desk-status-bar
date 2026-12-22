@@ -25,6 +25,8 @@ pub struct LyricState {
     /// 当前是否处于纯音乐（无同步歌词）或长前奏无词态，用于展示极简曲名铭牌
     pub instrumental: bool,
     pub line: String,
+    /// 同文副歌仍按起始时间区分为独立的句子。
+    pub line_start_ms: u64,
     pub title: String,
     pub artist: String,
     /// 当前句距离下一句切换的剩余播放时长（毫秒），供副屏长歌词按歌曲时间同步缓移
@@ -46,6 +48,8 @@ impl LyricState {
         self.playing == other.playing
             && self.instrumental == other.instrumental
             && self.line == other.line
+            && self.line_start_ms == other.line_start_ms
+            && self.track_duration_ms == other.track_duration_ms
             && self.title == other.title
             && self.artist == other.artist
             && self.sync_seq == other.sync_seq
@@ -91,6 +95,7 @@ impl StoredLyrics {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum WsMessage {
     InitState {
+        awake: bool,
         theme: String,
         apps: Vec<DisplayApp>,
         lyrics: LyricState,
@@ -107,6 +112,7 @@ pub enum WsMessage {
         playing: bool,
         instrumental: bool,
         line: String,
+        line_start_ms: u64,
         title: String,
         artist: String,
         duration_ms: u64,
@@ -125,12 +131,17 @@ pub enum WsMessage {
 /// 全局共享运行状态（纯内存、事件驱动广播）
 pub struct AppState {
     pub config: RwLock<AppConfig>,
+    pub config_error: Option<String>,
+    awake: AtomicBool,
+    pub power_commands: tokio::sync::Mutex<()>,
     pub data_dir: PathBuf,
     pub unread_map: RwLock<HashMap<String, bool>>,
     lyrics: RwLock<StoredLyrics>,
     pub adb: Arc<AdbBridge>,
     pub tx: broadcast::Sender<String>,
     pub ws_clients: AtomicUsize,
+    pub usb_clients: AtomicUsize,
+    pub connections: tokio::sync::watch::Sender<()>,
     pub bt_clients: AtomicUsize,
     pub bt_ready: AtomicBool,
     pub bt_reset_epoch: AtomicU64,
@@ -146,12 +157,17 @@ impl AppState {
         let (tx, _) = broadcast::channel(64);
         Self {
             config: RwLock::new(config),
+            config_error: None,
+            awake: AtomicBool::new(true),
+            power_commands: tokio::sync::Mutex::new(()),
             data_dir,
             unread_map: RwLock::new(unread),
             lyrics: RwLock::new(StoredLyrics::default()),
             adb,
             tx,
             ws_clients: AtomicUsize::new(0),
+            usb_clients: AtomicUsize::new(0),
+            connections: tokio::sync::watch::channel(()).0,
             bt_clients: AtomicUsize::new(0),
             bt_ready: AtomicBool::new(false),
             bt_reset_epoch: AtomicU64::new(0),
@@ -165,9 +181,7 @@ impl AppState {
     }
 
     /// 构建启用的副屏应用状态列表
-    pub async fn display_apps(&self) -> Vec<DisplayApp> {
-        let cfg = self.config.read().await;
-        let unread = self.unread_map.read().await;
+    fn display_apps(cfg: &AppConfig, unread: &HashMap<String, bool>) -> Vec<DisplayApp> {
         cfg.apps
             .iter()
             .filter(|a| a.enabled)
@@ -191,62 +205,117 @@ impl AppState {
         }
     }
 
-    /// 切换副屏艺术主题并原子落盘，随即向副屏推送轻量热切换事件
-    pub async fn set_theme(&self, raw: &str) -> Result<String, String> {
+    /// 在阻塞线程串行提交。客户端中途断开也不会打断落盘、内存更新和广播。
+    async fn commit_config(
+        self: &Arc<Self>,
+        theme_only: bool,
+        edit: impl FnOnce(&mut AppConfig) -> Result<(), String> + Send + 'static,
+    ) -> Result<(), String> {
+        if let Some(err) = &self.config_error {
+            return Err(format!("配置只读，请修复后重启。{err}"));
+        }
+        let state = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut current = state.config.blocking_write();
+            let mut next = current.clone();
+            edit(&mut next)?;
+            // 仅切换主题且目标主题未变化时，跳过重写磁盘以免覆盖 .bak 备份，并广播轻量主题事件
+            if theme_only && current.theme == next.theme {
+                state.broadcast(&WsMessage::ThemeUpdate {
+                    theme: current.theme.clone(),
+                });
+                return Ok(());
+            }
+            save_config(&state.data_dir, &next)?;
+            *current = next;
+            let msg = if theme_only {
+                WsMessage::ThemeUpdate {
+                    theme: current.theme.clone(),
+                }
+            } else {
+                let mut unread = state.unread_map.blocking_write();
+                unread.retain(|id, _| current.apps.iter().any(|r| r.enabled && r.id == *id));
+                state.snapshot(
+                    &current,
+                    &unread,
+                    state.lyrics.blocking_read().live_snapshot(),
+                )
+            };
+            state.broadcast(&msg);
+            Ok(())
+        })
+        .await
+        .map_err(|e| format!("提交配置失败: {e}"))?
+    }
+
+    pub async fn set_theme(self: &Arc<Self>, raw: &str) -> Result<String, String> {
         let normalized = raw.trim().to_ascii_lowercase();
         if !is_valid_theme(&normalized) {
             return Err(format!("未知的副屏主题 ID: {raw}"));
         }
-
-        let snapshot = {
-            let mut cfg = self.config.write().await;
-            cfg.theme = normalized.clone();
-            cfg.clone()
-        };
-
-        save_config(&self.data_dir, &snapshot)?;
-        let msg = WsMessage::ThemeUpdate {
-            theme: normalized.clone(),
-        };
-        if let Ok(payload) = serde_json::to_string(&msg) {
-            let _ = self.tx.send(payload);
-        }
+        let theme = normalized.clone();
+        self.commit_config(true, move |cfg| {
+            cfg.theme = theme;
+            Ok(())
+        })
+        .await?;
         Ok(normalized)
     }
 
-    /// 构建全量初始化快照 JSON（新 WebSocket 客户端连入时立即下发）
-    pub async fn build_init_payload(&self) -> String {
-        let msg = WsMessage::InitState {
-            theme: self.current_theme().await,
-            apps: self.display_apps().await,
-            lyrics: self.live_lyrics().await,
-        };
-        serde_json::to_string(&msg).unwrap_or_else(|_| "{}".to_string())
+    fn snapshot(
+        &self,
+        cfg: &AppConfig,
+        unread: &HashMap<String, bool>,
+        lyrics: LyricState,
+    ) -> WsMessage {
+        WsMessage::InitState {
+            awake: self.is_awake(),
+            theme: if is_valid_theme(&cfg.theme) {
+                cfg.theme.clone()
+            } else {
+                DEFAULT_THEME.to_string()
+            },
+            apps: Self::display_apps(cfg, unread),
+            lyrics,
+        }
     }
 
-    /// 构建供蓝牙离线副屏使用的全量快照（将用户 data/icons 下自定义图标自动内联为 data URL）
+    fn broadcast(&self, msg: &WsMessage) {
+        if let Ok(payload) = serde_json::to_string(msg) {
+            let _ = self.tx.send(payload);
+        }
+    }
+
+    async fn init_state(&self) -> WsMessage {
+        let cfg = self.config.read().await;
+        let unread = self.unread_map.read().await;
+        self.snapshot(&cfg, &unread, self.live_lyrics().await)
+    }
+
+    pub async fn build_init_payload(&self) -> String {
+        serde_json::to_string(&self.init_state().await).unwrap_or_default()
+    }
+
+    /// 手机的离线网页无法直接访问电脑上的自定义图标。
     pub async fn build_bt_init_payload(&self) -> String {
-        let mut apps = self.display_apps().await;
-        for app in &mut apps {
-            if let Some(inlined) = self.try_inline_custom_icon(&app.icon_url) {
-                app.icon_url = inlined;
+        let mut msg = self.init_state().await;
+        if let WsMessage::InitState { apps, .. } = &mut msg {
+            for app in apps {
+                if let Some(icon) = self.try_inline_custom_icon(&app.icon_url).await {
+                    app.icon_url = icon;
+                }
             }
         }
-        let msg = WsMessage::InitState {
-            theme: self.current_theme().await,
-            apps,
-            lyrics: self.live_lyrics().await,
-        };
-        serde_json::to_string(&msg).unwrap_or_else(|_| "{}".to_string())
+        serde_json::to_string(&msg).unwrap_or_default()
     }
 
-    fn try_inline_custom_icon(&self, icon_url: &str) -> Option<String> {
+    async fn try_inline_custom_icon(&self, icon_url: &str) -> Option<String> {
         let file = icon_url.strip_prefix("/icons/")?;
-        if file.is_empty() || file.contains("..") || file.contains('/') || file.contains('\\') {
+        if !crate::is_icon_file(file) {
             return None;
         }
         let path = self.data_dir.join("icons").join(file);
-        let bytes = std::fs::read(&path).ok()?;
+        let bytes = tokio::fs::read(&path).await.ok()?;
         if bytes.is_empty() || bytes.len() > 256 * 1024 {
             return None;
         }
@@ -258,12 +327,13 @@ impl AppState {
         Some(format!("data:{mime};base64,{}", encode_base64(&bytes)))
     }
 
-    /// 广播电脑锁屏/解锁休眠状态
+    pub fn is_awake(&self) -> bool {
+        self.awake.load(Ordering::Acquire)
+    }
+
     pub fn broadcast_screen_power(&self, awake: bool) {
-        let msg = WsMessage::ScreenPower { awake };
-        if let Ok(payload) = serde_json::to_string(&msg) {
-            let _ = self.tx.send(payload);
-        }
+        self.awake.store(awake, Ordering::Release);
+        self.broadcast(&WsMessage::ScreenPower { awake });
     }
 
     /// 查询所有已配置规则及其当前未读状态
@@ -276,45 +346,58 @@ impl AppState {
             .collect()
     }
 
-    /// 更新指定应用的未读状态并广播 app_badge 事件
+    pub async fn set_webhook_badge(
+        &self,
+        app_id: &str,
+        unread: bool,
+        alert: bool,
+    ) -> Result<(), String> {
+        self.update_badge(app_id, unread, alert, true).await
+    }
+
     pub async fn set_app_badge(
         &self,
         app_id: &str,
         unread: bool,
-        trigger_island: bool,
+        alert: bool,
     ) -> Result<(), String> {
-        let exists = {
-            let cfg = self.config.read().await;
-            cfg.apps.iter().any(|a| a.id == app_id && a.enabled)
-        };
-        if !exists {
-            return Err(format!("未找到已启用的应用 ID: {app_id}"));
-        }
+        self.update_badge(app_id, unread, alert, false).await
+    }
 
-        {
-            let mut map = self.unread_map.write().await;
-            map.insert(app_id.to_string(), unread);
+    async fn update_badge(
+        &self,
+        app_id: &str,
+        unread: bool,
+        trigger_island: bool,
+        webhook: bool,
+    ) -> Result<(), String> {
+        let cfg = self.config.read().await;
+        let rule = cfg
+            .apps
+            .iter()
+            .find(|a| a.id == app_id && a.enabled)
+            .ok_or_else(|| format!("未找到已启用的应用 ID: {app_id}"))?;
+        if webhook && !rule.channels.webhook {
+            return Err(format!("{} 未启用 Webhook", rule.name));
         }
+        let mut map = self.unread_map.write().await;
+        map.insert(app_id.to_string(), unread);
 
         let msg = WsMessage::AppBadge {
             app_id: app_id.to_string(),
             unread,
             trigger_island,
         };
-        if let Ok(payload) = serde_json::to_string(&msg) {
-            let _ = self.tx.send(payload);
-        }
+        self.broadcast(&msg);
         Ok(())
     }
 
     /// 仅当目标应用当前确为未读时才熄灭并广播（避免切窗口时产生冗余 WS 推送）
     pub async fn clear_app_badge_if_unread(&self, app_id: &str) -> bool {
-        {
-            let mut map = self.unread_map.write().await;
-            match map.get_mut(app_id) {
-                Some(flag) if *flag => *flag = false,
-                _ => return false,
-            }
+        let mut map = self.unread_map.write().await;
+        match map.get_mut(app_id) {
+            Some(flag) if *flag => *flag = false,
+            _ => return false,
         }
 
         let msg = WsMessage::AppBadge {
@@ -322,9 +405,7 @@ impl AppState {
             unread: false,
             trigger_island: false,
         };
-        if let Ok(payload) = serde_json::to_string(&msg) {
-            let _ = self.tx.send(payload);
-        }
+        self.broadcast(&msg);
         true
     }
 
@@ -341,22 +422,21 @@ impl AppState {
 
     /// 更新当前歌词状态（切句、启停或进度条跳转时推送，避免无关重入打断动画）
     pub async fn update_lyrics(&self, next: LyricState) {
-        {
-            let mut cur = self.lyrics.write().await;
-            if cur.state.same_synced_state(&next) {
-                return;
-            }
-            cur.state = next.clone();
-            cur.updated_at = if next.playing {
-                Some(Instant::now())
-            } else {
-                None
-            };
+        let mut cur = self.lyrics.write().await;
+        if cur.state.same_synced_state(&next) {
+            return;
         }
+        cur.state = next.clone();
+        cur.updated_at = if next.playing {
+            Some(Instant::now())
+        } else {
+            None
+        };
         let msg = WsMessage::LyricUpdate {
             playing: next.playing,
             instrumental: next.instrumental,
             line: next.line,
+            line_start_ms: next.line_start_ms,
             title: next.title,
             artist: next.artist,
             duration_ms: next.duration_ms,
@@ -366,97 +446,59 @@ impl AppState {
             track_duration_ms: next.track_duration_ms,
             sync_seq: next.sync_seq,
         };
-        if let Ok(payload) = serde_json::to_string(&msg) {
-            let _ = self.tx.send(payload);
-        }
+        self.broadcast(&msg);
     }
 
-    /// 广播最新全量状态快照（管理台修改规则后热生效，副屏零刷新同步）
-    pub async fn broadcast_init_state(&self) {
-        let payload = self.build_init_payload().await;
-        let _ = self.tx.send(payload);
-    }
-
-    /// 新增监听软件并持久化到 config.json，随即广播热生效
-    pub async fn add_app(&self, mut rule: AppRule) -> Result<AppRule, String> {
+    pub async fn add_app(self: &Arc<Self>, mut rule: AppRule) -> Result<AppRule, String> {
         rule.id = normalize_app_id(&rule.id);
         if rule.id.is_empty() {
             return Err("应用 ID 不能为空（仅允许字母、数字、连字符和下划线）".to_string());
         }
-        if rule.name.trim().is_empty() {
-            return Err("显示名称不能为空".to_string());
-        }
-
-        let snapshot = {
-            let mut cfg = self.config.write().await;
-            if cfg.apps.iter().any(|a| a.id == rule.id) {
-                return Err(format!("应用 ID '{}' 已存在", rule.id));
+        validate_rule(&rule)?;
+        let new_rule = rule.clone();
+        self.commit_config(false, move |cfg| {
+            if cfg.apps.iter().any(|a| a.id == new_rule.id) {
+                return Err(format!("应用 ID '{}' 已存在", new_rule.id));
             }
-            cfg.apps.push(rule.clone());
-            cfg.clone()
-        };
-
-        save_config(&self.data_dir, &snapshot)?;
-        {
-            let mut unread = self.unread_map.write().await;
-            unread.entry(rule.id.clone()).or_insert(false);
-        }
-        self.broadcast_init_state().await;
+            cfg.apps.push(new_rule);
+            Ok(())
+        })
+        .await?;
         Ok(rule)
     }
 
-    /// 更新指定应用规则并持久化，随即热生效
-    pub async fn update_app(&self, id: &str, mut updated: AppRule) -> Result<AppRule, String> {
-        if updated.name.trim().is_empty() {
-            return Err("显示名称不能为空".to_string());
-        }
+    pub async fn update_app(
+        self: &Arc<Self>,
+        id: &str,
+        mut updated: AppRule,
+    ) -> Result<AppRule, String> {
+        validate_rule(&updated)?;
         updated.id = id.to_string();
-
-        let snapshot = {
-            let mut cfg = self.config.write().await;
-            let Some(slot) = cfg.apps.iter_mut().find(|a| a.id == id) else {
-                return Err(format!("未找到应用 ID: {id}"));
-            };
-            *slot = updated.clone();
-            cfg.clone()
-        };
-
-        save_config(&self.data_dir, &snapshot)?;
-        if !updated.enabled {
-            let mut unread = self.unread_map.write().await;
-            unread.insert(id.to_string(), false);
-        }
-        self.broadcast_init_state().await;
+        let new_rule = updated.clone();
+        self.commit_config(false, move |cfg| {
+            let slot = cfg
+                .apps
+                .iter_mut()
+                .find(|a| a.id == new_rule.id)
+                .ok_or_else(|| format!("未找到应用 ID: {}", new_rule.id))?;
+            *slot = new_rule;
+            Ok(())
+        })
+        .await?;
         Ok(updated)
     }
 
-    /// 删除指定应用规则并持久化，随即热生效
-    pub async fn delete_app(&self, id: &str) -> Result<(), String> {
-        let snapshot = {
-            let mut cfg = self.config.write().await;
+    pub async fn delete_app(self: &Arc<Self>, id: &str) -> Result<(), String> {
+        let id = id.to_string();
+        self.commit_config(false, move |cfg| {
             let before = cfg.apps.len();
             cfg.apps.retain(|a| a.id != id);
             if cfg.apps.len() == before {
                 return Err(format!("未找到应用 ID: {id}"));
             }
-            cfg.clone()
-        };
-
-        save_config(&self.data_dir, &snapshot)?;
-        {
-            let mut unread = self.unread_map.write().await;
-            unread.remove(id);
-        }
-        self.broadcast_init_state().await;
-        Ok(())
-    }
-
-    pub fn inc_ws_clients(&self) -> usize {
-        self.ws_clients.fetch_add(1, Ordering::Relaxed) + 1
-    }
-
-    pub fn dec_ws_clients(&self) -> usize {
-        self.ws_clients.fetch_sub(1, Ordering::Relaxed).saturating_sub(1)
+            Ok(())
+        })
+        .await
     }
 
     pub fn ws_client_count(&self) -> usize {
@@ -464,13 +506,18 @@ impl AppState {
     }
 
     pub fn inc_bt_clients(&self) -> usize {
-        self.bt_clients.fetch_add(1, Ordering::Relaxed) + 1
+        let count = self.bt_clients.fetch_add(1, Ordering::Relaxed) + 1;
+        self.connections.send_replace(());
+        count
     }
 
     pub fn dec_bt_clients(&self) -> usize {
-        self.bt_clients
+        let count = self
+            .bt_clients
             .fetch_sub(1, Ordering::Relaxed)
-            .saturating_sub(1)
+            .saturating_sub(1);
+        self.connections.send_replace(());
+        count
     }
 
     pub fn bt_client_count(&self) -> usize {
@@ -478,7 +525,9 @@ impl AppState {
     }
 
     pub fn set_bt_ready(&self, ready: bool) {
-        self.bt_ready.store(ready, Ordering::Relaxed);
+        if self.bt_ready.swap(ready, Ordering::Relaxed) != ready {
+            self.connections.send_replace(());
+        }
     }
 
     pub fn is_bt_ready(&self) -> bool {
@@ -518,6 +567,29 @@ fn encode_base64(input: &[u8]) -> String {
         });
     }
     out
+}
+
+fn validate_rule(rule: &AppRule) -> Result<(), String> {
+    if !rule
+        .icon_url
+        .strip_prefix("/icons/")
+        .is_some_and(crate::is_icon_file)
+    {
+        return Err("请选择本地图标或上传 PNG、SVG 文件，以便手机离线显示".into());
+    }
+    if rule.name.trim().is_empty() {
+        return Err("显示名称不能为空".into());
+    }
+    if rule.enabled
+        && rule
+            .process_names
+            .iter()
+            .any(|name| crate::collectors::window_monitor::is_browser(name))
+        && !rule.title_keywords.iter().any(|kw| !kw.trim().is_empty())
+    {
+        return Err("浏览器规则需要填写窗口标题关键词，避免误清除其他标签页的提醒".into());
+    }
+    Ok(())
 }
 
 /// 规范化应用 ID（小写字母、数字、连字符、下划线）

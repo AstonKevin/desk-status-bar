@@ -49,8 +49,8 @@ pub fn start(state: Arc<AppState>, rt: Handle) {
 pub fn start(_state: Arc<AppState>, _rt: Handle) {}
 
 async fn dispatch_toast_record(state: &Arc<AppState>, record: &ToastRecord) {
-    let haystack = format!("{} {} {}", record.app_name, record.aumid, record.plain_text)
-        .to_ascii_lowercase();
+    let haystack =
+        format!("{} {} {}", record.app_name, record.aumid, record.plain_text).to_ascii_lowercase();
 
     let candidates = {
         let cfg = state.config.read().await;
@@ -60,7 +60,8 @@ async fn dispatch_toast_record(state: &Arc<AppState>, record: &ToastRecord) {
                 r.enabled
                     && r.channels.win_toast
                     && r.notify_keywords.iter().any(|kw| {
-                        !kw.trim().is_empty() && haystack.contains(&kw.to_ascii_lowercase())
+                        let kw = kw.trim();
+                        !kw.is_empty() && haystack.contains(&kw.to_ascii_lowercase())
                     })
             })
             .cloned()
@@ -92,6 +93,7 @@ async fn dispatch_toast_record(state: &Arc<AppState>, record: &ToastRecord) {
 #[cfg(windows)]
 mod winrt_impl {
     use super::*;
+    use crate::collectors::Subscription;
     use windows::Foundation::TypedEventHandler;
     use windows::UI::Notifications::Management::{
         UserNotificationListener, UserNotificationListenerAccessStatus,
@@ -100,7 +102,6 @@ mod winrt_impl {
         KnownNotificationBindings, NotificationKinds, UserNotification,
         UserNotificationChangedEventArgs, UserNotificationChangedKind,
     };
-    use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 
     pub async fn run_listener_loop(
         state: Arc<AppState>,
@@ -113,7 +114,7 @@ mod winrt_impl {
 
         // 订阅 WinRT NotificationChanged 实时事件回调（覆盖静默与弹窗通知）
         let tx_cb = tx.clone();
-        let _event_token = listener
+        let event_token = listener
             .NotificationChanged(&TypedEventHandler::<
                 UserNotificationListener,
                 UserNotificationChangedEventArgs,
@@ -128,6 +129,12 @@ mod winrt_impl {
             }))
             .ok();
 
+        let _subscription = Subscription(|| {
+            if let Some(token) = event_token {
+                let _ = listener.RemoveNotificationChanged(token);
+            }
+        });
+
         // 读取启动时刻的最大通知 ID 作为水位线，绝不重放启动前的历史通知
         let init_listener_ref = listener.clone();
         let mut last_seen_id = tokio::task::spawn_blocking(move || {
@@ -141,7 +148,7 @@ mod winrt_impl {
         println!(
             "[win_notify] WinRT 通知中心零轮询监听已启动（基准水位 Id={}，回调={}）",
             last_seen_id,
-            if _event_token.is_some() {
+            if event_token.is_some() {
                 "已订阅"
             } else {
                 "弹窗事件兜底"
@@ -193,10 +200,6 @@ mod winrt_impl {
     }
 
     fn init_listener() -> Result<UserNotificationListener, String> {
-        unsafe {
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        }
-
         let listener = UserNotificationListener::Current()
             .map_err(|e| format!("获取 UserNotificationListener 失败: {e}"))?;
 
@@ -229,10 +232,6 @@ mod winrt_impl {
         after_id: u32,
         hint_ids: &[u32],
     ) -> Result<Vec<ToastRecord>, String> {
-        unsafe {
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        }
-
         let mut merged: BTreeMap<u32, ToastRecord> = BTreeMap::new();
 
         for &id in hint_ids {
@@ -255,11 +254,9 @@ mod winrt_impl {
         Ok(merged.into_values().collect())
     }
 
-    fn fetch_toast_records(listener: &UserNotificationListener) -> Result<Vec<ToastRecord>, String> {
-        unsafe {
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        }
-
+    fn fetch_toast_records(
+        listener: &UserNotificationListener,
+    ) -> Result<Vec<ToastRecord>, String> {
         let list = listener
             .GetNotificationsAsync(NotificationKinds::Toast)
             .map_err(|e| format!("请求系统 Toast 列表失败: {e}"))?

@@ -488,6 +488,7 @@ body {
 }
 
 .dock-strip {
+  max-width: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -626,3 +627,21 @@ body {
 .screen-sleep-veil.is-sleeping {
   opacity: 1;
 }
+
+/* 收纳超出画布的未读图标，避免挤占主题主视觉。 */
+.dock-item[hidden] { display: none; }
+.dock-more {
+  flex: none;
+  min-width: 2.32rem;
+  padding: .54rem .33rem;
+  margin: 0 .28rem;
+  border-radius: 1.4rem;
+  border: 1px solid #ffffff40;
+  background: #12151cd9;
+  color: #fff;
+  text-align: center;
+  font: 600 .94rem/1.1 var(--mono);
+}
+
+/* 让浏览器停止整棵场景树的绘制和循环动画。 */
+body.is-sleeping .theme-stage { display: none; }

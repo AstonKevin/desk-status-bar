@@ -34,6 +34,12 @@ enum WinMonitorEvent {
     TrayExit,
 }
 
+pub fn is_browser(process: &str) -> bool {
+    BROWSER_PROCESSES
+        .iter()
+        .any(|p| process.trim().eq_ignore_ascii_case(p))
+}
+
 /// 判断给定窗口（进程名 + 标题）是否命中某条应用规则
 pub fn matches_window_rule(rule: &AppRule, process_name: &str, title: &str) -> bool {
     let proc_lower = process_name.to_ascii_lowercase();
@@ -45,18 +51,12 @@ pub fn matches_window_rule(rule: &AppRule, process_name: &str, title: &str) -> b
         .any(|p| p.eq_ignore_ascii_case(&proc_lower));
 
     let title_matched = !rule.title_keywords.is_empty()
-        && rule
-            .title_keywords
-            .iter()
-            .any(|kw| !kw.trim().is_empty() && title_lower.contains(&kw.to_ascii_lowercase()));
+        && rule.title_keywords.iter().any(|kw| {
+            let kw = kw.trim();
+            !kw.is_empty() && title_lower.contains(&kw.to_ascii_lowercase())
+        });
 
-    let is_browser_window = BROWSER_PROCESSES.iter().any(|b| *b == proc_lower);
-
-    if is_browser_window {
-        // 浏览器窗口（如 Gemini / Claude / OpenAI 网页 PWA）：必须进程名与标题关键词同时命中
-        if rule.title_keywords.is_empty() {
-            return process_matched;
-        }
+    if is_browser(&proc_lower) {
         return process_matched && title_matched;
     }
 
@@ -66,10 +66,7 @@ pub fn matches_window_rule(rule: &AppRule, process_name: &str, title: &str) -> b
     }
 
     // 若规则本身仅针对原生软件（未配置浏览器进程）但声明了标题关键词，允许标题兜底匹配（如 Antigravity）
-    let rule_targets_browser = rule
-        .process_names
-        .iter()
-        .any(|p| BROWSER_PROCESSES.iter().any(|b| p.eq_ignore_ascii_case(b)));
+    let rule_targets_browser = rule.process_names.iter().any(|p| is_browser(p));
 
     !rule_targets_browser && title_matched
 }
@@ -113,7 +110,10 @@ pub fn current_foreground_window_info() -> Option<(String, String)> {
     None
 }
 
-async fn run_event_consumer(state: Arc<AppState>, mut rx: mpsc::UnboundedReceiver<WinMonitorEvent>) {
+async fn run_event_consumer(
+    state: Arc<AppState>,
+    mut rx: mpsc::UnboundedReceiver<WinMonitorEvent>,
+) {
     let mut last_flash_at: HashMap<String, Instant> = HashMap::new();
     let usb_reconnect_seq = Arc::new(AtomicU64::new(0));
 
@@ -156,23 +156,25 @@ async fn run_event_consumer(state: Arc<AppState>, mut rx: mpsc::UnboundedReceive
                 // 仅检查当前处于未读状态的应用，命中即立即熄灭（严格无超时）
                 let unread_rules = state.unread_rules().await;
                 for rule in unread_rules {
-                    if matches_window_rule(&rule, &process_name, &title) {
-                        if state.clear_app_badge_if_unread(&rule.id).await {
-                            println!(
-                                "[window_monitor] 已切回 {} ({})，自动熄灭通知图标",
-                                rule.name, process_name
-                            );
-                        }
+                    if matches_window_rule(&rule, &process_name, &title)
+                        && state.clear_app_badge_if_unread(&rule.id).await
+                    {
+                        println!(
+                            "[window_monitor] 已切回 {} ({})，自动熄灭通知图标",
+                            rule.name, process_name
+                        );
                     }
                 }
             }
             WinMonitorEvent::SessionLock => {
+                state.broadcast_screen_power(false);
                 let s = state.clone();
                 tokio::spawn(async move {
                     crate::collectors::session_state::on_session_lock(s).await;
                 });
             }
             WinMonitorEvent::SessionUnlock => {
+                state.broadcast_screen_power(true);
                 let s = state.clone();
                 tokio::spawn(async move {
                     crate::collectors::session_state::on_session_unlock(s).await;
@@ -202,6 +204,7 @@ async fn run_event_consumer(state: Arc<AppState>, mut rx: mpsc::UnboundedReceive
                     }
                     let prev = s.adb.status().await;
                     let next = s.adb.connect_and_reverse().await;
+                    s.connections.send_replace(());
                     if next.reverse_active && !prev.reverse_active {
                         println!(
                             "[usb] 热插拔检测到设备 {}，已自动恢复 adb reverse",
@@ -231,6 +234,7 @@ async fn run_event_consumer(state: Arc<AppState>, mut rx: mpsc::UnboundedReceive
                 tokio::spawn(async move {
                     s.trigger_bt_reset();
                     let status = s.adb.connect_and_reverse().await;
+                    s.connections.send_replace(());
                     println!(
                         "[tray] 重连 ADB 完成: connected={}, reverse={}",
                         status.connected, status.reverse_active
@@ -264,10 +268,9 @@ mod win32_impl {
     use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DeregisterShellHookWindow, DispatchMessageW,
-        GetClassNameW, GetForegroundWindow, GetMessageW, GetWindowTextW,
-        GetWindowThreadProcessId, IsIconic, PostQuitMessage, RegisterClassW,
-        RegisterShellHookWindow, RegisterWindowMessageW, TranslateMessage, HICON, MSG,
-        WINDOW_EX_STYLE, WNDCLASSW, WS_OVERLAPPED,
+        GetClassNameW, GetForegroundWindow, GetMessageW, GetWindowTextW, GetWindowThreadProcessId,
+        IsIconic, PostQuitMessage, RegisterClassW, RegisterShellHookWindow, RegisterWindowMessageW,
+        TranslateMessage, HICON, MSG, WINDOW_EX_STYLE, WNDCLASSW, WS_OVERLAPPED,
     };
 
     // 标准 Win32 事件与 Shell Hook ABI 常量
@@ -422,9 +425,8 @@ mod win32_impl {
             if !hook_show.0.is_null() {
                 let _ = UnhookWinEvent(hook_show);
             }
-            let icon_to_free = LOOP_CTX.with(|cell| {
-                cell.borrow_mut().take().and_then(|ctx| ctx.tray_icon)
-            });
+            let icon_to_free =
+                LOOP_CTX.with(|cell| cell.borrow_mut().take().and_then(|ctx| ctx.tray_icon));
             tray::win32_tray::remove_tray_icon(hwnd, icon_to_free);
             session_state::unregister(hwnd);
             let _ = DeregisterShellHookWindow(hwnd);
@@ -441,7 +443,8 @@ mod win32_impl {
             let mouse_event = (lparam.0 as usize) & 0xFFFF;
             match mouse_event {
                 WM_LBUTTONUP | WM_LBUTTONDBLCLK => {
-                    let port = LOOP_CTX.with(|c| c.borrow().as_ref().map(|x| x.port).unwrap_or(8765));
+                    let port =
+                        LOOP_CTX.with(|c| c.borrow().as_ref().map(|x| x.port).unwrap_or(8765));
                     tray::open_admin_in_browser(port);
                 }
                 WM_RBUTTONUP | WM_CONTEXTMENU => {
@@ -456,7 +459,8 @@ mod win32_impl {
             let cmd = wparam.0 & 0xFFFF;
             match cmd {
                 tray::CMD_OPEN_ADMIN => {
-                    let port = LOOP_CTX.with(|c| c.borrow().as_ref().map(|x| x.port).unwrap_or(8765));
+                    let port =
+                        LOOP_CTX.with(|c| c.borrow().as_ref().map(|x| x.port).unwrap_or(8765));
                     tray::open_admin_in_browser(port);
                 }
                 tray::CMD_LAUNCH_APP => emit_event(WinMonitorEvent::TrayLaunchApp),

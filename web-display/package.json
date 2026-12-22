@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && node --test tests/assets.test.mjs tests/runtime.test.mjs",
+    "test": "node --test tests/assets.test.mjs tests/runtime.test.mjs",
     "preview": "vite preview --port 4173"
   },
   "dependencies": {

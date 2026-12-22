@@ -207,6 +207,23 @@
   let editingId = null;
   let currentTheme = "island";
   let toastTimer = null;
+  let statusRequest = 0;
+  let themeRevision = 0;
+  let lyricRevision = 0;
+  let appsRequest = 0;
+  let themeSaving = false;
+  let requestedTheme = null;
+  let readOnly = false;
+  let editorSession = 0;
+  let iconRequest = 0;
+  let previewTheme = DISPLAY_THEMES[0];
+  let viewerInSight = true;
+  let previewMode = "idle";
+  let hoverTimer = null;
+  let category = "全部";
+  const previewScreen = document.getElementById("preview-screen");
+  const applyPreview = document.getElementById("btn-apply-preview");
+  const saveRule = appForm.querySelector('[type="submit"]');
 
   // ---------------- 工具函数 ----------------
   function showToast(msg) {
@@ -252,7 +269,7 @@
 
   function syncIconPreview() {
     const url = fIconUrl.value.trim();
-    fIconPreview.src = url || "/icons/antigravity.svg";
+    fIconPreview.src = /^\/icons\/[^/?#\\:]+\.(png|svg)$/i.test(url) ? url : "/icons/antigravity.svg";
     fIconPreviewBox.style.borderColor = hexToRgba(fColor.value, 0.5);
   }
 
@@ -264,74 +281,122 @@
   }
 
   // ---------------- 系统状态总览 ----------------
+  function renderLyrics(lyrics = {}) {
+    lyricDot.dataset.state = lyrics.playing ? "online" : "idle";
+    lyricText.textContent = lyrics.playing ? lyrics.line || (lyrics.instrumental ? "纯音乐" : "正在播放") : "未在播放";
+    lyricMeta.textContent = lyrics.playing
+      ? [lyrics.title, lyrics.artist].filter(Boolean).join(" · ") || "QQ 音乐同步中"
+      : "等待 QQ 音乐播放";
+    lyricText.title = lyricText.textContent;
+    lyricMeta.title = lyricMeta.textContent;
+  }
+
+  function syncTheme(id) {
+    if (themeSaving || !id) return;
+    const follow = previewTheme.id === currentTheme && currentTheme !== id;
+    currentTheme = id;
+    if (follow) previewTheme = DISPLAY_THEMES.find(item => item.id === id) || DISPLAY_THEMES[0];
+    renderThemeStatus();
+    if (follow) renderPreview();
+  }
+
   async function loadStatus() {
+    const request = ++statusRequest;
+    const themeAtRequest = themeRevision;
+    const lyricAtRequest = lyricRevision;
     try {
       const data = await api("/api/system/status");
+      if (request !== statusRequest) return;
       const adb = data.adb || {};
-      const lyrics = data.lyrics || {};
-
-      const totalClients = (data.ws_clients ?? 0) + (data.bt_clients ?? 0);
-      wsClientsEl.textContent = String(totalClients);
-      serverPortEl.textContent = `127.0.0.1:${data.port ?? 8765}`;
+      const bt = data.bt_clients || 0;
+      const usb = data.usb_clients || 0;
+      wsClientsEl.textContent = String(bt + usb);
+      serverPortEl.textContent = "127.0.0.1:" + (data.port || 8765) + (data.ws_clients ? " · 网页 " + data.ws_clients : "");
       chkAutostart.checked = Boolean(data.autostart);
-      if (data.theme) {
-        currentTheme = data.theme;
-        renderThemeGrid();
+      const warning = document.getElementById("config-warning");
+      readOnly = Boolean(data.config_error);
+      warning.hidden = !readOnly;
+      warning.textContent = readOnly ? "配置只读，原文件已保留。请修复后重启。 " + data.config_error : "";
+      for (const id of ["btn-add-app", "btn-open-scanner"]) document.getElementById(id).disabled = readOnly;
+      appListEl.inert = readOnly;
+      if (readOnly) {
+        scannerPanel.classList.add("is-hidden");
+        if (!editorPanel.classList.contains("is-hidden")) closeEditor();
       }
-
-      if ((data.bt_clients ?? 0) > 0) {
-        adbDot.dataset.state = "online";
-        adbText.textContent = "已连接 · 蓝牙无线直连";
-        adbMeta.textContent = `RFCOMM 通道在线 · 已连 ${data.bt_clients} 台副屏`;
-      } else if (adb.connected && adb.reverse_active) {
-        adbDot.dataset.state = "online";
-        adbText.textContent = adb.device_model
-          ? `已连接 · ${adb.device_model}`
-          : "已连接并就绪";
-        adbMeta.textContent = `${adb.device_serial || ""} · reverse tcp:${adb.port || 8765}`;
+      if (themeAtRequest === themeRevision) {
+        syncTheme(data.theme);
+      }
+      renderThemeStatus();
+      adbDot.dataset.state = bt + usb ? "online" : "offline";
+      if (bt + usb) {
+        const links = [bt && "蓝牙 " + bt + " 台", usb && "USB " + usb + " 台"].filter(Boolean);
+        adbText.textContent = links.join(" · ");
+        adbMeta.textContent = data.awake === false ? "副屏已休眠" : "画面同步中";
+        if (adb.reverse_active && !usb) adbMeta.textContent += " · USB 可用";
+      } else if (adb.reverse_active) {
+        adbText.textContent = "USB 已转发 · 等待应用";
+        adbMeta.textContent = (adb.device_model || "手机") + " · 点击 USB 启动应用";
       } else {
-        adbDot.dataset.state = "offline";
-        adbText.textContent = data.bt_ready ? "蓝牙待机 · 等待手机连接" : "未连接副屏设备";
-        adbMeta.textContent = data.bt_ready
-          ? "打开手机副屏 App 自动通过蓝牙连接（也兼容 USB ADB）"
-          : adb.last_error || "请开启电脑蓝牙配对手机，或通过 USB 连接";
+        adbText.textContent = data.bt_ready ? "蓝牙待机 · 等待手机" : "等待连接";
+        adbMeta.textContent = adb.last_error || "打开手机副屏应用，或连接 USB 后重连设备";
       }
-
-      if (lyrics.playing) {
-        lyricDot.dataset.state = "online";
-        lyricText.textContent = lyrics.line || "正在播放";
-        lyricMeta.textContent =
-          [lyrics.title, lyrics.artist].filter(Boolean).join(" · ") || "QQ 音乐同步中";
-      } else {
-        lyricDot.dataset.state = "idle";
-        lyricText.textContent = "未在播放";
-        lyricMeta.textContent = "等待 QQ 音乐 SMTC 播放事件";
-      }
+      adbMeta.title = adbMeta.textContent;
+      if (lyricAtRequest === lyricRevision) renderLyrics(data.lyrics);
     } catch (err) {
-      showToast(`读取状态失败：${err.message}`);
+      if (request === statusRequest) showToast("读取状态失败，" + err.message);
     }
+  }
+
+  // 管理台独立订阅状态变化，不占用手机或浏览器副屏的在线计数。
+  function watchStatus() {
+    const socket = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws?client=admin");
+    socket.onmessage = (event) => {
+      let msg;
+      try { msg = JSON.parse(event.data); } catch { return; }
+      if (msg.type === "lyric_update") {
+        lyricRevision++;
+        renderLyrics(msg);
+      }
+      if (msg.type === "app_badge") {
+        const app = apps.find(a => a.id === msg.app_id);
+        if (app && app.unread !== msg.unread) {
+          app.unread = msg.unread;
+          renderApps();
+        }
+      }
+      if (msg.type === "theme_update") {
+        themeRevision++;
+        syncTheme(msg.theme);
+      }
+      if (msg.type === "init_state") loadApps();
+      if (["init_state", "connections", "screen_power"].includes(msg.type)) loadStatus();
+    };
+    socket.onclose = () => {
+      statusRequest++;
+      adbDot.dataset.state = "offline";
+      adbText.textContent = "管理台连接中断";
+      adbMeta.textContent = "正在自动重连…";
+      adbMeta.title = adbMeta.textContent;
+      wsClientsEl.textContent = "—";
+      window.setTimeout(watchStatus, 3000);
+    };
   }
 
   // ---------------- 副屏艺术主题热切换 ----------------
   function renderThemeGrid() {
-    if (!themeGridEl) return;
-    themeGridEl.innerHTML = "";
-    const activeMeta = DISPLAY_THEMES.find((t) => t.id === currentTheme) || DISPLAY_THEMES[0];
-    if (themeCurrentLabel) {
-      themeCurrentLabel.textContent = `当前：${activeMeta.name}`;
-    }
-
     for (const item of DISPLAY_THEMES) {
       const card = document.createElement("button");
       card.type = "button";
-      card.className = item.id === currentTheme ? "theme-card is-active" : "theme-card";
+      card.className = "theme-card";
+      card.dataset.theme = item.id;
+      card.title = item.desc;
 
       const top = document.createElement("div");
       top.className = "theme-card-top";
 
       const cat = document.createElement("span");
       cat.className = "theme-cat";
-      cat.textContent = item.id === currentTheme ? `${item.cat} · 使用中` : item.cat;
+      cat.textContent = item.cat;
 
       const dots = document.createElement("span");
       dots.className = "theme-dots";
@@ -349,38 +414,142 @@
       name.className = "theme-name";
       name.textContent = item.name;
 
-      const desc = document.createElement("div");
-      desc.className = "theme-desc";
-      desc.textContent = item.desc;
-
-      card.appendChild(top);
-      card.appendChild(name);
-      card.appendChild(desc);
-      card.addEventListener("click", () => selectTheme(item));
+      card.append(top, name);
+      card.addEventListener("pointerenter", (event) => {
+        clearTimeout(hoverTimer);
+        if (event.pointerType === "mouse") hoverTimer = setTimeout(() => showPreview(item), 110);
+      });
+      card.addEventListener("pointerleave", () => clearTimeout(hoverTimer));
+      card.addEventListener("focus", () => showPreview(item));
+      card.addEventListener("click", () => {
+        showPreview(item);
+        selectTheme(item);
+      });
       themeGridEl.appendChild(card);
     }
   }
 
-  async function selectTheme(item) {
-    if (item.id === currentTheme) return;
-    try {
-      await api("/api/system/theme", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ theme: item.id }),
+  function renderThemeStatus() {
+    const active = DISPLAY_THEMES.find(t => t.id === currentTheme) || DISPLAY_THEMES[0];
+    themeCurrentLabel.textContent = "当前使用 · " + active.name;
+    DISPLAY_THEMES.forEach((item, index) => {
+      const card = themeGridEl.children[index];
+      const selected = item.id === currentTheme;
+      card.classList.toggle("is-active", selected);
+      card.classList.toggle("is-preview", item.id === previewTheme.id && !selected);
+      card.setAttribute("aria-pressed", String(selected));
+      card.querySelector(".theme-cat").textContent = item.cat + (selected ? " · 使用中" : "");
+    });
+    applyPreview.disabled = readOnly || (!themeSaving && previewTheme.id === currentTheme);
+    applyPreview.textContent = readOnly ? "仅预览" : applyPreview.disabled ? "使用中" : "应用主题";
+  }
+
+  function renderPreview() {
+    document.getElementById("preview-name").textContent = previewTheme.name;
+    document.getElementById("preview-desc").textContent = previewTheme.desc;
+    previewScreen.contentWindow?.postMessage({
+      type: "preview", theme: previewTheme.id, mode: previewMode, visible: viewerInSight && !document.hidden,
+    }, location.origin);
+  }
+
+  function showPreview(item) {
+    clearTimeout(hoverTimer);
+    if (item.id === previewTheme.id) return;
+    previewTheme = item;
+    renderThemeStatus();
+    renderPreview();
+  }
+
+  function initPreview() {
+    previewScreen.addEventListener("load", renderPreview);
+    document.addEventListener("visibilitychange", renderPreview);
+    new IntersectionObserver(([entry]) => {
+      if (viewerInSight === entry.isIntersecting) return;
+      viewerInSight = entry.isIntersecting;
+      renderPreview();
+    }).observe(previewScreen);
+    applyPreview.addEventListener("click", () => selectTheme(previewTheme));
+    const groups = document.getElementById("theme-categories");
+    const modes = document.getElementById("preview-modes");
+    const filtered = () => DISPLAY_THEMES.filter(t => category === "全部" || t.cat.startsWith(category));
+    for (const label of new Set(["全部", ...DISPLAY_THEMES.map(item => item.cat.split(" ")[0])])) {
+      const button = makeBtn(label, "", () => {
+        category = label;
+        for (const child of groups.children) child.setAttribute("aria-pressed", String(child === button));
+        const items = filtered();
+        DISPLAY_THEMES.forEach((item, i) => { themeGridEl.children[i].hidden = !items.includes(item); });
+        themeGridEl.scrollTop = 0;
+        if (!items.includes(previewTheme)) showPreview(items[0]);
       });
-      currentTheme = item.id;
-      renderThemeGrid();
-      showToast(`已切换副屏主题为「${item.name}」`);
-    } catch (err) {
-      showToast(`切换主题失败：${err.message}`);
+      button.setAttribute("aria-pressed", String(label === category));
+      groups.appendChild(button);
     }
+    for (const button of modes.children) {
+      button.addEventListener("click", () => {
+        previewMode = button.dataset.mode;
+        for (const child of modes.children) child.setAttribute("aria-pressed", String(child === button));
+        renderPreview();
+      });
+    }
+    function step(delta, focus = false) {
+      const items = filtered();
+      if (!items.length) return;
+      const idx = items.indexOf(previewTheme);
+      const next = idx < 0 ? (delta < 0 ? items.length - 1 : 0) : (idx + delta + items.length) % items.length;
+      const item = items[next];
+      showPreview(item);
+      const card = themeGridEl.children[DISPLAY_THEMES.indexOf(item)];
+      if (focus) card.focus({ preventScroll: true });
+      if (card.offsetTop < themeGridEl.scrollTop) themeGridEl.scrollTop = card.offsetTop;
+      if (card.offsetTop + card.offsetHeight > themeGridEl.scrollTop + themeGridEl.clientHeight) {
+        themeGridEl.scrollTop = card.offsetTop + card.offsetHeight - themeGridEl.clientHeight;
+      }
+    }
+    document.getElementById("preview-prev").addEventListener("click", () => step(-1));
+    document.getElementById("preview-next").addEventListener("click", () => step(1));
+    themeGridEl.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      e.preventDefault();
+      step(e.key === "ArrowLeft" ? -1 : 1, true);
+    });
+    renderThemeStatus();
+    renderPreview();
+  }
+
+  async function selectTheme(item) {
+    if (readOnly) return showToast("当前配置只读，可继续预览");
+    requestedTheme = item;
+    if (themeSaving) return;
+    themeSaving = true;
+    statusRequest++;
+    while (requestedTheme) {
+      const target = requestedTheme;
+      requestedTheme = null;
+      if (target.id === currentTheme) continue;
+      try {
+        const saved = await api("/api/system/theme", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ theme: target.id }),
+        });
+        currentTheme = saved.theme;
+        if (!requestedTheme) showToast("已应用「" + target.name + "」");
+      } catch (err) {
+        showToast("切换失败，" + err.message);
+      }
+    }
+    themeSaving = false;
+    renderThemeStatus();
+    await loadStatus();
   }
 
   // ---------------- 应用列表渲染 ----------------
   async function loadApps() {
     try {
-      apps = await api("/api/apps");
+      const request = ++appsRequest;
+      const result = await api("/api/apps");
+      if (request !== appsRequest) return;
+      apps = result;
       renderApps();
     } catch (err) {
       showToast(`读取应用列表失败：${err.message}`);
@@ -560,7 +729,7 @@
       runningWindows = await api("/api/system/running-apps");
       renderScannerList();
     } catch (err) {
-      scannerList.innerHTML = `<div class="empty-state">扫描失败：${err.message}</div>`;
+      scannerList.textContent = "扫描失败，" + err.message;
     }
   }
 
@@ -638,7 +807,15 @@
   }
 
   // ---------------- 编辑器与图标提取/上传 ----------------
+  function resetEditorRequests() {
+    editorSession++;
+    iconRequest++;
+    saveRule.disabled = false;
+    fIconUpload.value = "";
+  }
+
   function openEditor(app) {
+    resetEditorRequests();
     editorPanel.classList.remove("is-hidden");
     if (app) {
       editingId = app.id;
@@ -678,6 +855,7 @@
   }
 
   function closeEditor() {
+    resetEditorRequests();
     editorPanel.classList.add("is-hidden");
     editingId = null;
   }
@@ -690,52 +868,70 @@
       return;
     }
 
+    const request = ++iconRequest;
+    saveRule.disabled = true;
     try {
       const res = await api("/api/icons/extract", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ exe_path: exePath, id }),
       });
-      fIconUrl.value = `${res.icon_url}?v=${Date.now()}`;
+      if (request !== iconRequest) return;
+      fIconUrl.value = res.icon_url;
       syncIconPreview();
       showToast("已自动提取 .exe 原生图标");
     } catch (err) {
-      if (!silent) showToast(`提取图标失败：${err.message}`);
+      if (!silent && request === iconRequest) showToast("提取图标失败，" + err.message);
+    } finally {
+      if (request === iconRequest) saveRule.disabled = false;
     }
   }
 
   async function handleIconUpload(file) {
     if (!file) return;
+    if (!/\.(png|svg)$/i.test(file.name) || !file.size || file.size > 256 * 1024) {
+      fIconUpload.value = "";
+      return showToast("请选择不超过 256 KB 的 PNG 或 SVG 图标");
+    }
+    const request = ++iconRequest;
+    saveRule.disabled = true;
     const ext = file.name.toLowerCase().endsWith(".svg") ? "svg" : "png";
     const stem = slugify(fId.value || fName.value || file.name.replace(/\.[^.]+$/, "")) || "custom";
     const targetName = `${stem}.${ext}`;
 
     try {
       const buf = await file.arrayBuffer();
+      if (request !== iconRequest) return;
       const res = await api(`/api/icons/upload/${encodeURIComponent(targetName)}`, {
         method: "POST",
         headers: { "Content-Type": "application/octet-stream" },
         body: buf,
       });
-      fIconUrl.value = `${res.icon_url}?v=${Date.now()}`;
+      if (request !== iconRequest) return;
+      fIconUrl.value = res.icon_url;
       syncIconPreview();
-      showToast("图标上传成功");
+      showToast("图标已预览，保存后生效");
     } catch (err) {
-      showToast(`上传图标失败：${err.message}`);
+      if (request === iconRequest) showToast("上传图标失败，" + err.message);
     } finally {
-      fIconUpload.value = "";
+      if (request === iconRequest) {
+        saveRule.disabled = false;
+        fIconUpload.value = "";
+      }
     }
   }
 
   async function submitForm(event) {
     event.preventDefault();
+    if (readOnly) return showToast("当前配置只读，无法保存");
+    if (saveRule.disabled) return;
+    const session = editorSession;
     const id = editingId || slugify(fId.value);
     if (!id) {
       showToast("请输入合法的应用 ID");
       return;
     }
 
-    // 去除预览防缓存时间戳再落盘
     const cleanIconUrl = fIconUrl.value.trim().split("?")[0] || "/icons/antigravity.svg";
     const payload = {
       id,
@@ -753,6 +949,7 @@
       },
     };
 
+    saveRule.disabled = true;
     try {
       if (editingId) {
         await api(`/api/apps/${encodeURIComponent(editingId)}`, {
@@ -769,10 +966,12 @@
         });
         showToast(`已添加「${payload.name}」并热更新副屏`);
       }
-      closeEditor();
+      if (session === editorSession) closeEditor();
       await loadApps();
     } catch (err) {
-      showToast(`保存失败：${err.message}`);
+      if (session === editorSession) showToast("保存失败，" + err.message);
+    } finally {
+      if (session === editorSession) saveRule.disabled = false;
     }
   }
 
@@ -806,11 +1005,11 @@
   });
 
   document.getElementById("btn-adb-reconnect").addEventListener("click", async () => {
-    showToast("正在重连 USB / ADB…");
+    showToast("正在重连蓝牙和 USB…");
     try {
       await api("/api/system/adb-reconnect", { method: "POST" });
       await loadStatus();
-      showToast("ADB 连接状态已刷新");
+      showToast("已刷新蓝牙和 USB 状态");
     } catch (err) {
       showToast(`重连失败：${err.message}`);
     }
@@ -861,12 +1060,18 @@
 
   fColor.addEventListener("input", () => syncColor(fColor.value));
   fColorHex.addEventListener("change", () => syncColor(fColorHex.value));
-  fIconUrl.addEventListener("input", syncIconPreview);
+  fIconUrl.addEventListener("input", () => {
+    iconRequest++;
+    saveRule.disabled = false;
+    syncIconPreview();
+  });
   fIconUpload.addEventListener("change", (e) => handleIconUpload(e.target.files[0]));
   appForm.addEventListener("submit", submitForm);
 
   initSwatches();
   renderThemeGrid();
+  initPreview();
+  watchStatus();
   loadStatus();
   loadApps();
 })();

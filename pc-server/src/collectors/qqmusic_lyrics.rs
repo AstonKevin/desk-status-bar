@@ -28,7 +28,19 @@ pub fn start(_state: Arc<AppState>, _rt: Handle) {}
 
 /// 解析标准 LRC 文本（支持单行多时间戳、[mm:ss.xx]/[mm:ss.xxx]、[offset:±ms]）
 fn parse_lrc(raw: &str) -> Vec<LyricLine> {
-    let mut offset_ms: i64 = 0;
+    let offset_ms = raw
+        .lines()
+        .filter_map(|line| {
+            line.trim()
+                .trim_start_matches('\u{feff}')
+                .strip_prefix("[offset:")?
+                .strip_suffix(']')?
+                .trim()
+                .parse::<i64>()
+                .ok()
+        })
+        .next_back()
+        .unwrap_or(0);
     let mut entries: Vec<LyricLine> = Vec::new();
     // 日文歌词保留原汉字字形，其余统一转为简体中文
     let convert_to_simplified = !is_japanese_lyrics(raw);
@@ -36,14 +48,6 @@ fn parse_lrc(raw: &str) -> Vec<LyricLine> {
     for raw_line in raw.lines() {
         let line = raw_line.trim().trim_start_matches('\u{feff}');
         if line.is_empty() {
-            continue;
-        }
-
-        // 解析全局时间偏移标签 [offset:+/-ms]
-        if let Some(rest) = line.strip_prefix("[offset:").and_then(|s| s.strip_suffix(']')) {
-            if let Ok(val) = rest.trim().parse::<i64>() {
-                offset_ms = val;
-            }
             continue;
         }
 
@@ -79,7 +83,7 @@ fn parse_lrc(raw: &str) -> Vec<LyricLine> {
         };
 
         for ts in timestamps {
-            let adjusted = (ts as i64 - offset_ms).max(0) as u64;
+            let adjusted = ts.saturating_add_signed(offset_ms.saturating_neg());
             entries.push(LyricLine {
                 time_ms: adjusted,
                 text: normalized_text.clone(),
@@ -93,11 +97,11 @@ fn parse_lrc(raw: &str) -> Vec<LyricLine> {
     entries
 }
 
-/// 判断整首歌词是否为日文歌（含至少 5 个平假名/片假名时保留日文汉字原形）
+/// 判断整首歌词是否为日文歌（含至少 5 个平假名/片假名时保留日文汉字原形，排除中文常用中点）
 fn is_japanese_lyrics(raw: &str) -> bool {
     let mut kana_count = 0usize;
     for ch in raw.chars() {
-        if matches!(ch, '\u{3040}'..='\u{30FF}') {
+        if matches!(ch, '\u{3041}'..='\u{3096}' | '\u{30A1}'..='\u{30FA}' | '\u{30FC}') {
             kana_count += 1;
             if kana_count >= 5 {
                 return true;
@@ -105,6 +109,12 @@ fn is_japanese_lyrics(raw: &str) -> bool {
         }
     }
     false
+}
+
+/// 当播放器延后上报真实曲目时长，或修正切歌残留旧时长时，判断是否需要按新时长重查歌词
+#[cfg(any(windows, test))]
+fn should_requery_for_duration(prev_secs: u64, next_secs: u64) -> bool {
+    next_secs > 0 && (prev_secs == 0 || next_secs.abs_diff(prev_secs) >= 2)
 }
 
 /// 调用 Windows 原生 LCMapStringEx 将繁体中文转为简体中文（零额外词库与体积增量）
@@ -166,21 +176,28 @@ fn parse_lrc_timestamp(tag: &str) -> Option<u64> {
     let (min_part, rest) = tag.trim().split_once(':')?;
     let minutes: u64 = min_part.parse().ok()?;
 
-    let (sec_part, frac_ms) = if let Some((s, frac)) = rest.split_once('.').or_else(|| rest.split_once(':')) {
-        let digits: String = frac.chars().take_while(|c| c.is_ascii_digit()).collect();
-        let ms = match digits.len() {
-            0 => 0,
-            1 => digits.parse::<u64>().ok()? * 100,
-            2 => digits.parse::<u64>().ok()? * 10,
-            _ => digits[..3].parse::<u64>().ok()?,
+    let (sec_part, frac_ms) =
+        if let Some((s, frac)) = rest.split_once('.').or_else(|| rest.split_once(':')) {
+            let digits: String = frac.chars().take_while(|c| c.is_ascii_digit()).collect();
+            let ms = match digits.len() {
+                0 => 0,
+                1 => digits.parse::<u64>().ok()? * 100,
+                2 => digits.parse::<u64>().ok()? * 10,
+                _ => digits[..3].parse::<u64>().ok()?,
+            };
+            (s, ms)
+        } else {
+            (rest, 0)
         };
-        (s, ms)
-    } else {
-        (rest, 0)
-    };
 
     let seconds: u64 = sec_part.parse().ok()?;
-    Some(minutes * 60_000 + seconds * 1_000 + frac_ms)
+    if seconds >= 60 {
+        return None;
+    }
+    minutes
+        .checked_mul(60_000)?
+        .checked_add(seconds.checked_mul(1_000)?)?
+        .checked_add(frac_ms)
 }
 
 /// 在已排序的歌词列表中查找当前播放时间对应的单行索引
@@ -193,7 +210,7 @@ fn find_active_lyric_index(lines: &[LyricLine], pos_ms: u64) -> Option<usize> {
 }
 
 /// 生成安全的本地磁盘缓存路径（同一首歌不重复联网）
-fn build_cache_path(cache_dir: &Path, title: &str, artist: &str) -> PathBuf {
+fn build_cache_path(cache_dir: &Path, title: &str, artist: &str, duration_secs: u64) -> PathBuf {
     let raw_key = format!("{} - {}", artist.trim(), title.trim());
     let hash = fnv1a_64(raw_key.to_ascii_lowercase().as_bytes());
 
@@ -211,7 +228,8 @@ fn build_cache_path(cache_dir: &Path, title: &str, artist: &str) -> PathBuf {
         safe = "track".to_string();
     }
 
-    cache_dir.join(format!("{safe}_{hash:016x}.lrc"))
+    // 同名歌曲的现场版和录音室版使用各自的时间轴，旧文件保持原样。
+    cache_dir.join(format!("{safe}_{hash:016x}_{duration_secs}s.lrc"))
 }
 
 fn fnv1a_64(bytes: &[u8]) -> u64 {
@@ -223,8 +241,13 @@ fn fnv1a_64(bytes: &[u8]) -> u64 {
     hash
 }
 
-fn load_cached_lrc(cache_dir: &Path, title: &str, artist: &str) -> Option<String> {
-    let path = build_cache_path(cache_dir, title, artist);
+fn load_cached_lrc(
+    cache_dir: &Path,
+    title: &str,
+    artist: &str,
+    duration_secs: u64,
+) -> Option<String> {
+    let path = build_cache_path(cache_dir, title, artist, duration_secs);
     let content = fs::read_to_string(path).ok()?;
     if content.trim().is_empty() {
         None
@@ -233,12 +256,12 @@ fn load_cached_lrc(cache_dir: &Path, title: &str, artist: &str) -> Option<String
     }
 }
 
-fn save_cached_lrc(cache_dir: &Path, title: &str, artist: &str, lrc: &str) {
+fn save_cached_lrc(cache_dir: &Path, title: &str, artist: &str, duration_secs: u64, lrc: &str) {
     if lrc.trim().is_empty() {
         return;
     }
     let _ = fs::create_dir_all(cache_dir);
-    let path = build_cache_path(cache_dir, title, artist);
+    let path = build_cache_path(cache_dir, title, artist, duration_secs);
     let _ = fs::write(path, lrc);
 }
 
@@ -281,6 +304,7 @@ fn clean_track_title(title: &str) -> String {
 #[cfg(windows)]
 mod smtc_impl {
     use super::*;
+    use crate::collectors::Subscription;
     use std::ffi::c_void;
     use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
     use tokio::sync::mpsc;
@@ -297,7 +321,6 @@ mod smtc_impl {
         INTERNET_DEFAULT_HTTPS_PORT, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_FLAG_SECURE,
         WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE,
     };
-    use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 
     /// Unix Epoch (1970-01-01) 与 Windows FILETIME (1601-01-01) 的 100ns tick 差值
     const FILETIME_UNIX_DIFF_100NS: i64 = 116_444_736_000_000_000;
@@ -308,10 +331,7 @@ mod smtc_impl {
         MediaChanged,
         PlaybackChanged,
         TimelineChanged,
-        LyricsReady {
-            seq: u64,
-            lines: Vec<LyricLine>,
-        },
+        LyricsReady { seq: u64, lines: Vec<LyricLine> },
     }
 
     struct AttachedSession {
@@ -321,12 +341,24 @@ mod smtc_impl {
         timeline_token: i64,
     }
 
-    impl AttachedSession {
-        fn detach(self) {
+    impl Drop for AttachedSession {
+        fn drop(&mut self) {
             let _ = self.session.RemoveMediaPropertiesChanged(self.media_token);
             let _ = self.session.RemovePlaybackInfoChanged(self.playback_token);
-            let _ = self.session.RemoveTimelinePropertiesChanged(self.timeline_token);
+            let _ = self
+                .session
+                .RemoveTimelinePropertiesChanged(self.timeline_token);
         }
+    }
+
+    #[derive(Default)]
+    struct TrackLyrics {
+        title: String,
+        artist: String,
+        duration_secs: u64,
+        seq: u64,
+        lines: Vec<LyricLine>,
+        resolved: bool,
     }
 
     #[derive(Default)]
@@ -371,15 +403,7 @@ mod smtc_impl {
     }
 
     pub async fn run_smtc_engine(state: Arc<AppState>) -> Result<(), String> {
-        unsafe {
-            // 初始化多线程套间，保证 WinRT 异步操作与事件回调正常派发
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        }
-
         let manager = tokio::task::spawn_blocking(|| {
-            unsafe {
-                let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-            }
             GlobalSystemMediaTransportControlsSessionManager::RequestAsync()?.get()
         })
         .await
@@ -390,30 +414,34 @@ mod smtc_impl {
 
         // 监听会话列表与焦点变更（捕获 QQ 音乐启动或关闭）
         let tx_sessions = tx.clone();
-        let _sessions_token = manager
+        let sessions_token = manager
             .SessionsChanged(&TypedEventHandler::new(move |_, _| {
                 let _ = tx_sessions.send(SmtcSignal::SessionsChanged);
                 Ok(())
             }))
             .map_err(|e| format!("订阅 SessionsChanged 失败: {e}"))?;
 
+        let _sessions = Subscription(|| {
+            let _ = manager.RemoveSessionsChanged(sessions_token);
+        });
         let tx_current = tx.clone();
-        let _current_token = manager
+        let current_token = manager
             .CurrentSessionChanged(&TypedEventHandler::new(move |_, _| {
                 let _ = tx_current.send(SmtcSignal::SessionsChanged);
                 Ok(())
             }))
             .map_err(|e| format!("订阅 CurrentSessionChanged 失败: {e}"))?;
 
+        let _current = Subscription(|| {
+            let _ = manager.RemoveCurrentSessionChanged(current_token);
+        });
+
         println!("[qqmusic] WinRT SMTC 零轮询监听已启动，等待 QQ 音乐播放事件");
 
         let cache_dir = state.data_dir.join("lyrics_cache");
         let mut attached: Option<AttachedSession> = None;
         let mut snapshot = PlaybackSnapshot::default();
-        let mut active_lines: Vec<LyricLine> = Vec::new();
-        let mut lyrics_resolved = false;
-        let mut track_key = String::new();
-        let mut track_seq: u64 = 0;
+        let mut track = TrackLyrics::default();
         let mut sync_seq: u64 = 0;
 
         // 初始扫描一次是否已在运行 QQ 音乐
@@ -424,8 +452,8 @@ mod smtc_impl {
             let next_sleep_dur = sync_and_compute_next_wait(
                 &state,
                 &snapshot,
-                &active_lines,
-                lyrics_resolved,
+                &track.lines,
+                track.resolved,
                 sync_seq,
             )
             .await;
@@ -455,17 +483,12 @@ mod smtc_impl {
                 SmtcSignal::SessionsChanged => {
                     let target = find_qqmusic_session(&manager);
                     match (attached.as_ref(), target) {
-                        (Some(cur), Some(found))
-                            if same_session(&cur.session, &found) =>
-                        {
+                        (Some(cur), Some(found)) if same_session(&cur.session, &found) => {
                             // 仍为同一个 COM 会话对象：做无损校准（无有效时间线时绝不清零本地进度）
                             if refresh_all_session_info(
                                 &cur.session,
                                 &mut snapshot,
-                                &mut track_key,
-                                &mut track_seq,
-                                &mut active_lines,
-                                &mut lyrics_resolved,
+                                &mut track,
                                 &cache_dir,
                                 &tx,
                                 false,
@@ -477,19 +500,14 @@ mod smtc_impl {
                         }
                         (_, Some(found)) => {
                             // 首次附着或 QQ 音乐重建了新 SMTC 会话：解绑旧句柄并重新挂载全部事件
-                            if let Some(old) = attached.take() {
-                                old.detach();
-                            }
+                            attached = None;
                             snapshot.last_tl_updated_ut = 0;
                             snapshot.last_tl_raw_pos_ms = 0;
                             if let Ok(new_attached) = attach_session(found, tx.clone()) {
                                 refresh_all_session_info(
                                     &new_attached.session,
                                     &mut snapshot,
-                                    &mut track_key,
-                                    &mut track_seq,
-                                    &mut active_lines,
-                                    &mut lyrics_resolved,
+                                    &mut track,
                                     &cache_dir,
                                     &tx,
                                     false,
@@ -501,14 +519,14 @@ mod smtc_impl {
                         }
                         (Some(_), None) => {
                             // QQ 音乐已关闭：解除绑定并立刻收起副屏歌词
-                            if let Some(old) = attached.take() {
-                                old.detach();
-                            }
+                            attached = None;
                             snapshot = PlaybackSnapshot::default();
-                            active_lines.clear();
-                            lyrics_resolved = false;
-                            track_key.clear();
-                            track_seq = track_seq.wrapping_add(1);
+                            track.lines.clear();
+                            track.resolved = false;
+                            track.title.clear();
+                            track.artist.clear();
+                            track.duration_secs = 0;
+                            track.seq = track.seq.wrapping_add(1);
                             sync_seq = sync_seq.wrapping_add(1);
                             state
                                 .update_lyrics(LyricState {
@@ -525,10 +543,7 @@ mod smtc_impl {
                         if refresh_all_session_info(
                             &cur.session,
                             &mut snapshot,
-                            &mut track_key,
-                            &mut track_seq,
-                            &mut active_lines,
-                            &mut lyrics_resolved,
+                            &mut track,
                             &cache_dir,
                             &tx,
                             true,
@@ -545,39 +560,38 @@ mod smtc_impl {
                         if refresh.seek_detected || refresh.playback_toggled {
                             sync_seq = sync_seq.wrapping_add(1);
                         }
-                        // 某些 QQ 音乐版本切歌时先发 Timeline/Playback 再发 Media，顺手补读空歌名
-                        if snapshot.title.is_empty() && snapshot.playing {
-                            if refresh_all_session_info(
+                        let duration_updated = !snapshot.title.is_empty()
+                            && should_requery_for_duration(
+                                track.duration_secs,
+                                snapshot.duration_ms / 1000,
+                            );
+                        // 某些 QQ 音乐版本切歌时先发 Timeline/Playback 再发 Media（补读空歌名），
+                        // 或 Media 先到达而真实总时长滞后通过 Timeline 上报（按真实时长重查歌词）
+                        if ((snapshot.title.is_empty() && snapshot.playing) || duration_updated)
+                            && refresh_all_session_info(
                                 &cur.session,
                                 &mut snapshot,
-                                &mut track_key,
-                                &mut track_seq,
-                                &mut active_lines,
-                                &mut lyrics_resolved,
+                                &mut track,
                                 &cache_dir,
                                 &tx,
                                 false,
                             )
                             .await
-                            {
-                                sync_seq = sync_seq.wrapping_add(1);
-                            }
+                        {
+                            sync_seq = sync_seq.wrapping_add(1);
                         }
                     }
                 }
                 SmtcSignal::LyricsReady { seq, lines } => {
-                    if seq == track_seq {
-                        active_lines = lines;
-                        lyrics_resolved = true;
+                    if seq == track.seq {
+                        track.lines = lines;
+                        track.resolved = true;
                         sync_seq = sync_seq.wrapping_add(1);
                     }
                 }
             }
         }
 
-        if let Some(old) = attached {
-            old.detach();
-        }
         Ok(())
     }
 
@@ -608,6 +622,7 @@ mod smtc_impl {
                     playing: true,
                     instrumental: lyrics_resolved,
                     line: String::new(),
+                    line_start_ms: 0,
                     title: snapshot.title.clone(),
                     artist: snapshot.artist.clone(),
                     duration_ms: 0,
@@ -634,8 +649,12 @@ mod smtc_impl {
             let line_end_ms = if let Some(next) = next_line {
                 next.time_ms
             } else if snapshot.duration_ms > line_start_ms {
-                line_start_ms
-                    .saturating_add(snapshot.duration_ms.saturating_sub(line_start_ms).clamp(3000, 10000))
+                line_start_ms.saturating_add(
+                    snapshot
+                        .duration_ms
+                        .saturating_sub(line_start_ms)
+                        .clamp(3000, 10000),
+                )
             } else {
                 line_start_ms.saturating_add(5000)
             };
@@ -649,6 +668,7 @@ mod smtc_impl {
                     playing: true,
                     instrumental: false,
                     line: lines[idx].text.clone(),
+                    line_start_ms,
                     title: snapshot.title.clone(),
                     artist: snapshot.artist.clone(),
                     duration_ms: remaining_ms,
@@ -669,6 +689,7 @@ mod smtc_impl {
                     playing: true,
                     instrumental: wait_to_first >= 2800,
                     line: String::new(),
+                    line_start_ms: 0,
                     title: snapshot.title.clone(),
                     artist: snapshot.artist.clone(),
                     duration_ms: 0,
@@ -749,7 +770,10 @@ mod smtc_impl {
                 let _ = tx_p.send(SmtcSignal::PlaybackChanged);
                 Ok(())
             }))
-            .map_err(|e| format!("订阅 PlaybackInfoChanged 失败: {e}"))?;
+            .map_err(|e| {
+                let _ = session.RemoveMediaPropertiesChanged(media_token);
+                format!("订阅 PlaybackInfoChanged 失败: {e}")
+            })?;
 
         let tx_t = tx;
         let timeline_token = session
@@ -757,7 +781,11 @@ mod smtc_impl {
                 let _ = tx_t.send(SmtcSignal::TimelineChanged);
                 Ok(())
             }))
-            .map_err(|e| format!("订阅 TimelinePropertiesChanged 失败: {e}"))?;
+            .map_err(|e| {
+                let _ = session.RemovePlaybackInfoChanged(playback_token);
+                let _ = session.RemoveMediaPropertiesChanged(media_token);
+                format!("订阅 TimelinePropertiesChanged 失败: {e}")
+            })?;
 
         Ok(AttachedSession {
             session,
@@ -771,10 +799,7 @@ mod smtc_impl {
     async fn refresh_all_session_info(
         session: &GlobalSystemMediaTransportControlsSession,
         snapshot: &mut PlaybackSnapshot,
-        track_key: &mut String,
-        track_seq: &mut u64,
-        active_lines: &mut Vec<LyricLine>,
-        lyrics_resolved: &mut bool,
+        track: &mut TrackLyrics,
         cache_dir: &Path,
         tx: &mpsc::UnboundedSender<SmtcSignal>,
         from_media_event: bool,
@@ -793,15 +818,36 @@ mod smtc_impl {
             }
         }
 
-        let new_key = format!("{}|{}", snapshot.title, snapshot.artist);
         if snapshot.title.is_empty() {
             return need_resync;
         }
 
-        if new_key == *track_key {
+        let same_song = snapshot.title == track.title && snapshot.artist == track.artist;
+
+        // 切歌瞬间若 SMTC 时间线尚未刷新（仍残留上一首旧快照），同步清零位置与时长，
+        // 防止用上一首歌的时长过滤掉新歌歌词或写入错误缓存，待新歌 TimelineChanged 到来后再精准校准
+        if !same_song {
+            let stale_timeline = prev_tl_ut != 0
+                && snapshot.last_tl_updated_ut == prev_tl_ut
+                && snapshot.last_tl_raw_pos_ms == prev_tl_raw_pos;
+            if !snapshot.has_timeline || stale_timeline {
+                snapshot.position_ms = 0;
+                if stale_timeline {
+                    snapshot.duration_ms = 0;
+                }
+                snapshot.synced_at = if snapshot.playing {
+                    Some(Instant::now())
+                } else {
+                    None
+                };
+            }
+        }
+
+        let duration_secs = snapshot.duration_ms / 1000;
+        if same_song && !should_requery_for_duration(track.duration_secs, duration_secs) {
             // 无 SMTC 时间线且单曲循环播完重播时：若已超过末句歌词 4 秒仍收到 MediaChanged，归零重唱
             if from_media_event && !snapshot.has_timeline {
-                if let Some(last) = active_lines.last() {
+                if let Some(last) = track.lines.last() {
                     if snapshot.current_position_ms() > last.time_ms.saturating_add(4000) {
                         snapshot.position_ms = 0;
                         snapshot.synced_at = if snapshot.playing {
@@ -816,29 +862,16 @@ mod smtc_impl {
             return need_resync;
         }
 
-        // 切歌：无时间线直接从 0 起步；有时间线但仍残留上一首末尾旧时间线时也先归零，待新歌 TimelineChanged 对齐
-        if !snapshot.has_timeline
-            || (snapshot.last_tl_updated_ut == prev_tl_ut
-                && snapshot.last_tl_raw_pos_ms == prev_tl_raw_pos
-                && snapshot.position_ms > 5000)
-        {
-            snapshot.position_ms = 0;
-            snapshot.synced_at = if snapshot.playing {
-                Some(Instant::now())
-            } else {
-                None
-            };
-        }
+        track.title = snapshot.title.clone();
+        track.artist = snapshot.artist.clone();
+        track.duration_secs = duration_secs;
+        track.seq = track.seq.wrapping_add(1);
+        track.lines.clear();
+        track.resolved = false;
 
-        *track_key = new_key;
-        *track_seq = track_seq.wrapping_add(1);
-        active_lines.clear();
-        *lyrics_resolved = false;
-
-        let seq = *track_seq;
+        let seq = track.seq;
         let title = snapshot.title.clone();
         let artist = snapshot.artist.clone();
-        let duration_secs = snapshot.duration_ms / 1000;
         let dir = cache_dir.to_path_buf();
         let tx_ready = tx.clone();
 
@@ -901,10 +934,7 @@ mod smtc_impl {
                 .EndTime()
                 .map(|t| (t.Duration / 10_000).max(0) as u64)
                 .unwrap_or(0);
-            updated_ut = tl
-                .LastUpdatedTime()
-                .map(|t| t.UniversalTime)
-                .unwrap_or(0);
+            updated_ut = tl.LastUpdatedTime().map(|t| t.UniversalTime).unwrap_or(0);
 
             has_valid_timeline =
                 end_ms > 0 || raw_pos_ms > 0 || updated_ut > FILETIME_UNIX_DIFF_100NS;
@@ -955,9 +985,7 @@ mod smtc_impl {
             if was_playing && !now_playing {
                 snapshot.position_ms = prev_pos_ms;
                 snapshot.synced_at = None;
-            } else if !was_playing && now_playing {
-                snapshot.synced_at = Some(Instant::now());
-            } else if now_playing && snapshot.synced_at.is_none() {
+            } else if now_playing && (!was_playing || snapshot.synced_at.is_none()) {
                 snapshot.synced_at = Some(Instant::now());
             }
 
@@ -985,23 +1013,64 @@ mod smtc_impl {
         duration_secs: u64,
     ) -> Option<String> {
         // 1. 优先命中本地磁盘缓存（同一首歌绝不重复联网）
-        if let Some(cached) = load_cached_lrc(cache_dir, title, artist) {
+        if let Some(cached) = load_cached_lrc(cache_dir, title, artist, duration_secs)
+            .filter(|raw| !parse_lrc(raw).is_empty())
+        {
             return Some(cached);
         }
 
         // 2. 主源：LRCLIB 开放同步歌词 API（精准匹配 -> 关键词搜索）
         if let Some(lrc) = fetch_from_lrclib(title, artist, duration_secs) {
-            save_cached_lrc(cache_dir, title, artist, &lrc);
+            save_cached_lrc(cache_dir, title, artist, duration_secs, &lrc);
             return Some(lrc);
         }
 
         // 3. 中文曲库兜底：网易云公开歌词接口
-        if let Some(lrc) = fetch_from_netease(title, artist) {
-            save_cached_lrc(cache_dir, title, artist, &lrc);
+        if let Some(lrc) = fetch_from_netease(title, artist, duration_secs) {
+            save_cached_lrc(cache_dir, title, artist, duration_secs, &lrc);
             return Some(lrc);
         }
 
         None
+    }
+
+    fn matches_track(
+        title: &str,
+        artist: &str,
+        seconds: u64,
+        name: &str,
+        performer: &str,
+        duration: f64,
+    ) -> bool {
+        if seconds > 0 && duration > 0.0 && (duration - seconds as f64).abs() > 5.0 {
+            return false;
+        }
+        let normalized = |s: &str| {
+            to_simplified_chinese(s)
+                .to_lowercase()
+                .replace(char::is_whitespace, "")
+        };
+        let name_matches =
+            normalized(&clean_track_title(title)) == normalized(&clean_track_title(name));
+        let a = normalized(artist);
+        let b = normalized(performer);
+        name_matches && (a.is_empty() || (!b.is_empty() && (a.contains(&b) || b.contains(&a))))
+    }
+
+    #[test]
+    fn filter_different_recordings() {
+        assert!(matches_track("夜航", "测试", 180, "夜航", "测试", 181.5));
+        assert!(matches_track(
+            "晴天",
+            "周杰伦",
+            269,
+            "晴天",
+            "周杰倫",
+            269.0
+        ));
+        assert!(!matches_track("夜航", "测试", 180, "夜航", "测试", 237.0));
+        assert!(!matches_track("夜航", "测试", 180, "夜航", "其他", 177.0));
+        assert!(!matches_track("夜航", "测试", 180, "夜行", "测试", 177.0));
     }
 
     fn fetch_from_lrclib(title: &str, artist: &str, duration_secs: u64) -> Option<String> {
@@ -1020,7 +1089,7 @@ mod smtc_impl {
         if let Some(body) = winhttp_https_get("lrclib.net", &get_path, None) {
             if let Ok(json) = serde_json::from_str::<serde_json::Value>(&body) {
                 if let Some(synced) = json.get("syncedLyrics").and_then(|v| v.as_str()) {
-                    if !synced.trim().is_empty() {
+                    if !parse_lrc(synced).is_empty() {
                         return Some(synced.to_string());
                     }
                 }
@@ -1035,8 +1104,18 @@ mod smtc_impl {
                 serde_json::from_str::<serde_json::Value>(&body)
             {
                 for item in items {
+                    if !matches_track(
+                        title,
+                        artist,
+                        duration_secs,
+                        item["trackName"].as_str().unwrap_or_default(),
+                        item["artistName"].as_str().unwrap_or_default(),
+                        item["duration"].as_f64().unwrap_or_default(),
+                    ) {
+                        continue;
+                    }
                     if let Some(synced) = item.get("syncedLyrics").and_then(|v| v.as_str()) {
-                        if !synced.trim().is_empty() {
+                        if !parse_lrc(synced).is_empty() {
                             return Some(synced.to_string());
                         }
                     }
@@ -1047,7 +1126,7 @@ mod smtc_impl {
         None
     }
 
-    fn fetch_from_netease(title: &str, artist: &str) -> Option<String> {
+    fn fetch_from_netease(title: &str, artist: &str, duration_secs: u64) -> Option<String> {
         let clean_title = clean_track_title(title);
         let query = format!("{clean_title} {artist}");
         let search_path = format!(
@@ -1061,6 +1140,24 @@ mod smtc_impl {
         let songs = search_json.pointer("/result/songs")?.as_array()?;
 
         for song in songs {
+            let Some(artists) = song["artists"].as_array() else {
+                continue;
+            };
+            let performer = artists
+                .iter()
+                .filter_map(|a| a["name"].as_str())
+                .collect::<Vec<_>>()
+                .join("/");
+            if !matches_track(
+                title,
+                artist,
+                duration_secs,
+                song["name"].as_str().unwrap_or_default(),
+                &performer,
+                song["duration"].as_f64().unwrap_or_default() / 1000.0,
+            ) {
+                continue;
+            }
             let Some(song_id) = song.get("id").and_then(|v| v.as_u64()) else {
                 continue;
             };
@@ -1144,8 +1241,7 @@ mod smtc_impl {
 
             let _ = WinHttpSetTimeouts(hrequest, 4000, 4000, 4000, 6000);
 
-            let headers_w: Option<Vec<u16>> =
-                extra_headers.map(|h| h.encode_utf16().collect());
+            let headers_w: Option<Vec<u16>> = extra_headers.map(|h| h.encode_utf16().collect());
             WinHttpSendRequest(hrequest, headers_w.as_deref(), None, 0, 0, 0).ok()?;
             WinHttpReceiveResponse(hrequest, std::ptr::null_mut()).ok()?;
 
@@ -1190,4 +1286,50 @@ mod smtc_impl {
             String::from_utf8(body).ok()
         }
     }
+}
+
+#[test]
+fn global_offset_applies_to_all_lines() {
+    for raw in [
+        "[offset:+500]\n[00:01.00][00:03.00]重复",
+        "[00:01.00]重复\n[offset:+500]\n[00:03.00]重复",
+        "[00:01.00][00:03.00]重复\n[offset:+500]",
+    ] {
+        let lines = parse_lrc(raw);
+        assert_eq!(
+            lines.iter().map(|l| l.time_ms).collect::<Vec<_>>(),
+            [500, 2500]
+        );
+    }
+    assert_eq!(parse_lrc("[00:01.2]测试\n[offset:-200]")[0].time_ms, 1400);
+}
+
+#[test]
+fn cache_separates_performances_and_ignores_invalid_times() {
+    let dir = Path::new("cache");
+    assert_ne!(
+        build_cache_path(dir, "测试", "乐队", 135),
+        build_cache_path(dir, "测试", "乐队", 210)
+    );
+    assert!(parse_lrc("[00:70.0]测试\n[18446744073709551615:01]溢出").is_empty());
+}
+
+#[test]
+fn japanese_kana_exempts_conversion_and_duration_requery_rules() {
+    // 含至少 5 个假名的日文歌词保留原汉字字形
+    let jp = "[00:01.00]君の名は夢を見るあいうえお";
+    assert!(is_japanese_lyrics(jp));
+    assert_eq!(parse_lrc(jp)[0].text, "君の名は夢を見るあいうえお");
+
+    // 繁体中文歌词中多次出现中点符号不应误判为日文
+    let zh = "[00:01.00]愛・夢・聽・說・寫・讀";
+    assert!(!is_japanese_lyrics(zh));
+    #[cfg(windows)]
+    assert_eq!(parse_lrc(zh)[0].text, "爱・梦・听・说・写・读");
+
+    // 延后上报真实时长或修正切歌残留时长触发重查，1 秒舍入抖动与归零不误触发
+    assert!(should_requery_for_duration(0, 180));
+    assert!(should_requery_for_duration(240, 180));
+    assert!(!should_requery_for_duration(180, 181));
+    assert!(!should_requery_for_duration(180, 0));
 }

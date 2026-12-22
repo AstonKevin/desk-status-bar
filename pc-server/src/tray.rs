@@ -1,5 +1,5 @@
-/// Windows 原生系统托盘（Shell_NotifyIconW）与开机自启注册表管理
-/// 零额外第三方托盘依赖，复用隐藏消息窗口实现极致小体积与低内存
+//! Windows 原生系统托盘（Shell_NotifyIconW）与开机自启注册表管理
+//! 零额外第三方托盘依赖，复用隐藏消息窗口实现极致小体积与低内存
 
 #[cfg(windows)]
 pub const WM_TRAYICON: u32 = 0x8001; // WM_APP + 1
@@ -64,7 +64,7 @@ pub mod win32_tray {
     use std::ffi::c_void;
     use std::mem::size_of;
     use windows::core::{w, PCWSTR};
-    use windows::Win32::Foundation::{HWND, POINT, WPARAM, LPARAM};
+    use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
     use windows::Win32::Graphics::Gdi::{CreateBitmap, DeleteObject, HGDIOBJ};
     use windows::Win32::UI::Shell::{
         Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
@@ -117,7 +117,7 @@ pub mod win32_tray {
 
         let _ = AppendMenuW(menu, MF_STRING, CMD_OPEN_ADMIN, w!("打开管理端"));
         let _ = AppendMenuW(menu, MF_STRING, CMD_LAUNCH_APP, w!("拉起手机副屏"));
-        let _ = AppendMenuW(menu, MF_STRING, CMD_RECONNECT_ADB, w!("重连 ADB"));
+        let _ = AppendMenuW(menu, MF_STRING, CMD_RECONNECT_ADB, w!("重连蓝牙和 USB"));
 
         let auto_flags = if is_autostart_enabled() {
             MF_STRING | MF_CHECKED
@@ -162,7 +162,7 @@ pub mod win32_tray {
             for x in 0..SIZE {
                 let idx = (y * SIZE + x) * 4;
                 // 居中绘制高 10px、宽 16px 的全圆角灵动岛胶囊
-                let in_capsule = y >= 3 && y <= 12 && {
+                let in_capsule = (3..=12).contains(&y) && {
                     let dy = (y as f32) - 7.5;
                     let dx = if x < 5 {
                         5.0 - (x as f32)
@@ -272,7 +272,8 @@ mod win32_registry {
             {
                 return false;
             }
-            let exists = RegQueryValueExW(hkey, VALUE_NAME, None, None, None, None) == ERROR_SUCCESS;
+            let exists =
+                RegQueryValueExW(hkey, VALUE_NAME, None, None, None, None) == ERROR_SUCCESS;
             let _ = RegCloseKey(hkey);
             exists
         }
@@ -281,15 +282,19 @@ mod win32_registry {
     pub fn set_enabled(enable: bool) -> Result<(), String> {
         unsafe {
             let mut hkey = HKEY::default();
-            let open_err =
-                RegOpenKeyExW(HKEY_CURRENT_USER, RUN_SUBKEY, None, KEY_SET_VALUE, &mut hkey);
+            let open_err = RegOpenKeyExW(
+                HKEY_CURRENT_USER,
+                RUN_SUBKEY,
+                None,
+                KEY_SET_VALUE,
+                &mut hkey,
+            );
             if open_err != ERROR_SUCCESS {
                 return Err(format!("打开自启注册表项失败: {:?}", open_err));
             }
 
             let op_res = if enable {
-                let exe = std::env::current_exe()
-                    .map_err(|e| format!("获取程序路径失败: {e}"))?;
+                let exe = std::env::current_exe().map_err(|e| format!("获取程序路径失败: {e}"))?;
                 let cmd = format!("\"{}\"", exe.display());
                 let wide: Vec<u16> = cmd.encode_utf16().chain(std::iter::once(0)).collect();
                 let bytes = std::slice::from_raw_parts(

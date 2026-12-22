@@ -1110,6 +1110,7 @@
 
 .sf-footer-center {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -3197,6 +3198,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .clock-colon, .colon-pulse, .nixie-dots span, .sf-colon span,
   .eclipse-orbit i, .eclipse-orbit i::before, .lift-up, .lift-down, .alpine-snow, .scope-line, .ions,
   .crane-flight, .crane-wing, .boat-passage, .gentle-boat, .silk-falls, .ripples path,
   .platform-train, .opera-strobe-ring, .opera-vinyl-spin, .opera-strobe-dot,

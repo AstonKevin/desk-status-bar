@@ -31,6 +31,7 @@ const FALLBACK_APPS = [
 
 // ---------------- 根容器与当前主题 DOM 引用 ----------------
 
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const themeStageEl = document.getElementById("theme-stage");
 let dom = {};
 
@@ -39,13 +40,23 @@ let dom = {};
 const appsMap = new Map();
 const dockNodeMap = new Map();
 const dockExtinguishTimers = new Map();
+const dockAnims = new Map();
+const recentBadges = new Map();
+const CROSS_CHANNEL_DEDUP_MS = 1500;
 
 let currentTheme = "island";
-let themeSwitchSeq = 0;
+let pendingTheme = null;
+let themeTimer = null;
+let clockTimer = null;
+let screenAwake = true;
+let bluetoothActive = false;
 let isMounted = false;
 
 let isIslandExpanded = false;
 let alertHideTimerId = null;
+let activeAlertId = null;
+let alertUntil = 0;
+let islandAnims = [];
 
 let lastClockHh = "";
 let lastClockMm = "";
@@ -54,8 +65,10 @@ let lastClockSs = "";
 let latestLyrics = null;
 let latestLyricsAt = 0;
 
+let lastLineStart = null;
 let lastLyricLine = "";
 let lastLyricShowing = false;
+let lastLyricTrackKey = "";
 let lastLyricDurationMs = 0;
 let lastLyricTotalMs = 0;
 let lastLyricElapsedMs = 0;
@@ -70,6 +83,7 @@ let trackDurationMs = 0;
 let trackSyncedAt = 0;
 
 let lyricScrollAnim = null;
+let lyricEnterAnim = null;
 let progressFillAnim = null;
 let progressCarrierAnim = null;
 
@@ -163,20 +177,52 @@ function queryThemeDom() {
   };
 }
 
+function stopIslandAnimations() {
+  for (const anim of islandAnims) {
+    try {
+      anim?.stop?.();
+    } catch {
+      // 忽略已结束动画的停止异常
+    }
+  }
+  islandAnims = [];
+}
+
+function stopDockAnimation(appId) {
+  const anim = dockAnims.get(appId);
+  if (!anim) return;
+  dockAnims.delete(appId);
+  try {
+    anim.stop?.();
+  } catch {
+    // 忽略已结束动画的停止异常
+  }
+}
+
+function clearAllDockExtinguish() {
+  for (const appId of Array.from(dockExtinguishTimers.keys())) {
+    clearExtinguishTimers(appId);
+  }
+  for (const appId of Array.from(dockAnims.keys())) {
+    stopDockAnimation(appId);
+  }
+}
+
 function cleanupCurrentThemeResources() {
   stopLyricMotion();
   stopProgressAnimations();
+  stopIslandAnimations();
   if (alertHideTimerId !== null) {
     window.clearTimeout(alertHideTimerId);
     alertHideTimerId = null;
   }
   isIslandExpanded = false;
-  for (const appId of dockExtinguishTimers.keys()) {
-    clearExtinguishTimers(appId);
-  }
+  clearAllDockExtinguish();
   dockNodeMap.clear();
+  lastLineStart = null;
   lastLyricLine = "";
   lastLyricShowing = false;
+  lastLyricTrackKey = "";
   lastLyricSyncSeq = -1;
   lastTrackKey = "";
   lastTrackSyncSeq = -1;
@@ -199,8 +245,28 @@ function buildLiveLyricsFromCache() {
   return snap;
 }
 
+// 只保存已挂载的主题 ID。离线启动时不缓存歌词、通知或电脑信息。
+function initialTheme() {
+  if (!window.DsbBridge) return "island";
+  try {
+    return normalizeThemeId(localStorage.getItem("dsb.theme"));
+  } catch {
+    return "island";
+  }
+}
+
+function persistTheme(themeId) {
+  if (!window.DsbBridge) return;
+  try {
+    localStorage.setItem("dsb.theme", normalizeThemeId(themeId));
+  } catch {
+    // 禁用本地存储时仍可通过电脑快照切换主题。
+  }
+}
+
 function mountThemeImmediately(themeId) {
   currentTheme = normalizeThemeId(themeId);
+  if (isMounted) persistTheme(currentTheme);
   cleanupCurrentThemeResources();
 
   themeStageEl.innerHTML = buildThemeMarkup(currentTheme);
@@ -218,24 +284,31 @@ function mountThemeImmediately(themeId) {
   renderDockApps(Array.from(appsMap.values()));
   updateLyrics(buildLiveLyricsFromCache(), true);
   isMounted = true;
+  const remaining = alertUntil - performance.now();
+  if (remaining > 0 && appsMap.get(activeAlertId)?.unread) {
+    triggerNotificationAlert(appsMap.get(activeAlertId), remaining);
+  }
 }
 
 /** 优雅交叉幕暗换肤：旧皮肤先柔和沉入纯黑释放 DOM/显存，再如显影般切入新皮肤 */
 function switchThemeGracefully(nextThemeId) {
   const target = normalizeThemeId(nextThemeId);
-  if (isMounted && target === currentTheme) return;
-
-  if (!isMounted) {
-    mountThemeImmediately(target);
+  if (target === pendingTheme) return;
+  window.clearTimeout(themeTimer);
+  pendingTheme = null;
+  if (isMounted && target === currentTheme) {
+    themeStageEl.classList.remove("is-switching");
     return;
   }
-
-  themeSwitchSeq += 1;
-  const mySeq = themeSwitchSeq;
+  if (!isMounted || !screenAwake) {
+    mountThemeImmediately(target);
+    themeStageEl.classList.remove("is-switching");
+    return;
+  }
+  pendingTheme = target;
   themeStageEl.classList.add("is-switching");
-
-  window.setTimeout(() => {
-    if (mySeq !== themeSwitchSeq) return;
+  themeTimer = window.setTimeout(() => {
+    pendingTheme = null;
     mountThemeImmediately(target);
     // 强制重排确保新皮肤从淡隐态平滑浮现
     void themeStageEl.offsetWidth;
@@ -277,11 +350,14 @@ function applyClockToDom(force = false) {
     for (const el of dom.clockDigits?.s1 || []) el.textContent = ss[1];
   }
 
+  if (currentTheme === "lange" && reduceMotion.matches) {
+    syncLangeClockHands(themeStageEl);
+  }
   if (currentTheme === "solari") {
     updateSolariDigits(
       themeStageEl,
       { d0: hh[0], d1: hh[1], d2: mm[0], d3: mm[1], s0: ss[0], s1: ss[1] },
-      force
+      force || reduceMotion.matches
     );
   }
 
@@ -293,7 +369,7 @@ function tickClock() {
   applyClockToDom(false);
   const now = new Date();
   const nextDelay = Math.max(120, 1000 - now.getMilliseconds() + 8);
-  window.setTimeout(tickClock, nextDelay);
+  clockTimer = window.setTimeout(tickClock, nextDelay);
 }
 
 // ---------------- 通知到达动效（灵动岛弹簧 / 主题专属铭牌滑入） ----------------
@@ -316,8 +392,10 @@ function syncIslandGeometryImmediately() {
   dom.islandPill.style.borderRadius = `${size.borderRadius}px`;
 }
 
-function triggerNotificationAlert(app) {
-  if (!app) return;
+function triggerNotificationAlert(app, holdMs = ALERT_HOLD_MS) {
+  if (!app || !screenAwake) return;
+  activeAlertId = app.id;
+  alertUntil = performance.now() + holdMs;
 
   if (alertHideTimerId !== null) {
     window.clearTimeout(alertHideTimerId);
@@ -341,7 +419,73 @@ function triggerNotificationAlert(app) {
 
     const target = getIslandTargetPx(true);
     isIslandExpanded = true;
+    stopIslandAnimations();
 
+    islandAnims = [
+      animate(
+        dom.islandPill,
+        {
+          width: `${target.width}px`,
+          height: `${target.height}px`,
+          borderRadius: `${target.borderRadius}px`,
+        },
+        SPRING_EXPAND
+      ),
+      animate(dom.islandIdle, { opacity: 0, scale: 0.9 }, { duration: 0.16, ease: "easeOut" }),
+      animate(
+        dom.islandAlert,
+        { opacity: [0, 1], scale: [0.94, 1], y: [4, 0] },
+        { duration: 0.3, delay: 0.06, ease: [0.22, 1, 0.36, 1] }
+      ),
+      animate(dom.islandGlow, { opacity: [0, 0.95, 0.48] }, { duration: 0.85, ease: "easeOut" }),
+    ];
+
+    alertHideTimerId = window.setTimeout(dismissAlert, holdMs);
+    return;
+  }
+
+  // 其他主题：专属通知铭牌柔和滑入、3.2s 后优雅隐去
+  if (dom.alertBox) {
+    dom.alertBox.setAttribute("aria-hidden", "false");
+    dom.alertBox.classList.add("is-open");
+    alertHideTimerId = window.setTimeout(dismissAlert, holdMs);
+  }
+}
+
+function dismissAlert(immediate = false) {
+  window.clearTimeout(alertHideTimerId);
+  alertHideTimerId = null;
+  activeAlertId = null;
+  alertUntil = 0;
+  dom.alertBox?.classList.remove("is-open");
+  dom.alertBox?.setAttribute("aria-hidden", "true");
+  if (!isIslandExpanded || !dom.islandPill) return;
+
+  isIslandExpanded = false;
+  dom.islandPill.dataset.expanded = "false";
+  dom.islandAlert?.setAttribute("aria-hidden", "true");
+  stopIslandAnimations();
+
+  // 休眠或强制归位时直接同步复原几何与显隐，避免在隐藏场景上启动新动画
+  if (immediate || !screenAwake) {
+    syncIslandGeometryImmediately();
+    if (dom.islandAlert) {
+      dom.islandAlert.style.opacity = "0";
+      dom.islandAlert.style.transform = "";
+    }
+    if (dom.islandGlow) dom.islandGlow.style.opacity = "0";
+    if (dom.islandIdle) {
+      dom.islandIdle.style.opacity = "1";
+      dom.islandIdle.style.transform = "";
+    }
+    return;
+  }
+
+  const target = getIslandTargetPx(false);
+
+  islandAnims = [
+    animate(dom.islandAlert, { opacity: 0, scale: 0.95 }, { duration: 0.15, ease: "easeIn" }),
+    animate(dom.islandGlow, { opacity: 0 }, { duration: 0.24, ease: "easeOut" }),
     animate(
       dom.islandPill,
       {
@@ -349,60 +493,14 @@ function triggerNotificationAlert(app) {
         height: `${target.height}px`,
         borderRadius: `${target.borderRadius}px`,
       },
-      SPRING_EXPAND
-    );
-    animate(dom.islandIdle, { opacity: 0, scale: 0.9 }, { duration: 0.16, ease: "easeOut" });
+      SPRING_COLLAPSE
+    ),
     animate(
-      dom.islandAlert,
-      { opacity: [0, 1], scale: [0.94, 1], y: [4, 0] },
-      { duration: 0.3, delay: 0.06, ease: [0.22, 1, 0.36, 1] }
-    );
-    animate(dom.islandGlow, { opacity: [0, 0.95, 0.48] }, { duration: 0.85, ease: "easeOut" });
-
-    alertHideTimerId = window.setTimeout(collapseDynamicIsland, ALERT_HOLD_MS);
-    return;
-  }
-
-  // 其他 8 套高定主题：专属通知铭牌柔和滑入、3.2s 后优雅隐去
-  if (dom.alertBox) {
-    dom.alertBox.setAttribute("aria-hidden", "false");
-    dom.alertBox.classList.add("is-open");
-    alertHideTimerId = window.setTimeout(() => {
-      alertHideTimerId = null;
-      if (dom.alertBox) {
-        dom.alertBox.classList.remove("is-open");
-        dom.alertBox.setAttribute("aria-hidden", "true");
-      }
-    }, ALERT_HOLD_MS);
-  }
-}
-
-function collapseDynamicIsland() {
-  alertHideTimerId = null;
-  if (!isIslandExpanded || !dom.islandPill) return;
-
-  isIslandExpanded = false;
-  dom.islandPill.dataset.expanded = "false";
-  dom.islandAlert?.setAttribute("aria-hidden", "true");
-
-  const target = getIslandTargetPx(false);
-
-  animate(dom.islandAlert, { opacity: 0, scale: 0.95 }, { duration: 0.15, ease: "easeIn" });
-  animate(dom.islandGlow, { opacity: 0 }, { duration: 0.24, ease: "easeOut" });
-  animate(
-    dom.islandPill,
-    {
-      width: `${target.width}px`,
-      height: `${target.height}px`,
-      borderRadius: `${target.borderRadius}px`,
-    },
-    SPRING_COLLAPSE
-  );
-  animate(
-    dom.islandIdle,
-    { opacity: [0, 1], scale: [0.92, 1] },
-    { duration: 0.28, delay: 0.08, ease: [0.22, 1, 0.36, 1] }
-  );
+      dom.islandIdle,
+      { opacity: [0, 1], scale: [0.92, 1] },
+      { duration: 0.28, delay: 0.08, ease: [0.22, 1, 0.36, 1] }
+    ),
+  ];
 }
 
 // ---------------- 底部按需通知图标区（全主题共享两段式余晖渐进熄灭） ----------------
@@ -411,9 +509,43 @@ function syncDockVisibility() {
   const hasVisible = dockNodeMap.size > 0;
   dom.dockStage?.classList.toggle("is-empty", !hasVisible);
   dom.screen?.classList.toggle("no-dock", !hasVisible);
+  fitDock();
+}
+
+// 按当前主题留给图标的宽度收纳较早的未读，保留最新提醒。
+function fitDock() {
+  if (!dom.dockStrip || !screenAwake) return;
+  const strip = dom.dockStrip;
+  const slot = (currentTheme === "island" ? 4.55 : 3.22) * getRemPx();
+  const capacity = Math.max(2, Math.floor(dom.dockStage.clientWidth / slot));
+  // 仅统计活跃未读节点，避免正在渐灭退场的节点污染 +N 计数或导致闪烁
+  const nodes = Array.from(strip.querySelectorAll(".dock-item:not(.is-extinguishing)"));
+  const hidden = nodes.length > capacity ? nodes.length - capacity + 1 : 0;
+  if (hidden > 0) {
+    // 进入收纳态时立即清理正在退场的旧节点，防止多占槽位越界
+    for (const fading of Array.from(strip.querySelectorAll(".dock-item.is-extinguishing"))) {
+      const fadingId = fading.dataset.appId;
+      if (fadingId) clearExtinguishTimers(fadingId);
+      fading.remove();
+    }
+  }
+  nodes.forEach((node, index) => { node.hidden = index < hidden; });
+  let more = strip.querySelector(".dock-more");
+  if (!hidden) {
+    more?.remove();
+    return;
+  }
+  if (!more) {
+    more = document.createElement("span");
+    more.className = "dock-more";
+    strip.prepend(more);
+  }
+  more.textContent = "+" + hidden;
+  more.setAttribute("aria-label", "另有 " + hidden + " 个未读应用");
 }
 
 function clearExtinguishTimers(appId) {
+  stopDockAnimation(appId);
   const timers = dockExtinguishTimers.get(appId);
   if (!timers) return;
   for (const id of timers) window.clearTimeout(id);
@@ -447,12 +579,10 @@ function createDockNode(app) {
 }
 
 function renderDockApps(apps) {
-  for (const appId of dockExtinguishTimers.keys()) {
-    clearExtinguishTimers(appId);
-  }
+  clearAllDockExtinguish();
   appsMap.clear();
   dockNodeMap.clear();
-  if (dom.dockStrip) dom.dockStrip.innerHTML = "";
+  if (dom.dockStrip) dom.dockStrip.replaceChildren();
 
   for (const app of apps) {
     appsMap.set(app.id, { ...app });
@@ -470,7 +600,7 @@ function updateAppBadge(appId, unread, triggerIsland) {
   if (!app) return;
   app.unread = Boolean(unread);
 
-  if (!dom.dockStrip) return;
+  if (!dom.dockStrip || !screenAwake) return;
 
   if (app.unread) {
     clearExtinguishTimers(appId);
@@ -483,16 +613,25 @@ function updateAppBadge(appId, unread, triggerIsland) {
       dom.dockStrip.appendChild(node);
       dockNodeMap.set(appId, node);
       syncDockVisibility();
-      animate(
-        node,
-        { opacity: [0, 1], scale: [0.82, 1.05, 1], y: [8, 0] },
-        SPRING_BADGE
+      dockAnims.set(
+        appId,
+        animate(
+          node,
+          { opacity: [0, 1], scale: [0.82, 1.05, 1], y: [8, 0] },
+          SPRING_BADGE
+        )
       );
     } else {
       dockNodeMap.set(appId, node);
       node.classList.remove("is-extinguishing", "is-collapsing");
+      node.style.opacity = "";
+      node.style.transform = "";
+      if (node.hidden) dom.dockStrip.appendChild(node);
       syncDockVisibility();
-      animate(node, { opacity: 1, scale: [0.94, 1.05, 1], y: 0 }, SPRING_BADGE);
+      dockAnims.set(
+        appId,
+        animate(node, { opacity: 1, scale: [0.94, 1.05, 1], y: 0 }, SPRING_BADGE)
+      );
     }
 
     if (triggerIsland) {
@@ -501,28 +640,48 @@ function updateAppBadge(appId, unread, triggerIsland) {
     return;
   }
 
+  if (activeAlertId === appId) dismissAlert();
   // 两段式余晖渐进熄灭 + 平滑空间收合
   const existing = dockNodeMap.get(appId);
   if (!existing) return;
   dockNodeMap.delete(appId);
   clearExtinguishTimers(appId);
 
+  if (dom.dockStrip.querySelector(".dock-more")) {
+    existing.remove();
+    syncDockVisibility();
+    return;
+  }
   const isLastBadge = dockNodeMap.size === 0;
   existing.classList.add("is-extinguishing");
 
-  animate(
-    existing,
-    { opacity: 0, scale: 0.9, y: 6 },
-    { delay: 0.14, duration: 0.72, ease: [0.22, 1, 0.36, 1] }
+  dockAnims.set(
+    appId,
+    animate(
+      existing,
+      { opacity: 0, scale: 0.9, y: 6 },
+      { delay: 0.14, duration: 0.72, ease: [0.22, 1, 0.36, 1] }
+    )
   );
 
   const timers = [];
   if (isLastBadge) {
-    timers.push(window.setTimeout(syncDockVisibility, 640));
+    timers.push(
+      window.setTimeout(() => {
+        if (dockNodeMap.size > 0) {
+          // 最后一个图标退场途中来了新未读，平滑收合其占用宽度避免剩余图标瞬移
+          existing.classList.add("is-collapsing");
+        } else {
+          syncDockVisibility();
+        }
+      }, 640)
+    );
     timers.push(
       window.setTimeout(() => {
         dockExtinguishTimers.delete(appId);
+        stopDockAnimation(appId);
         if (!dockNodeMap.has(appId)) existing.remove();
+        fitDock();
       }, 1220)
     );
   } else {
@@ -532,7 +691,9 @@ function updateAppBadge(appId, unread, triggerIsland) {
     timers.push(
       window.setTimeout(() => {
         dockExtinguishTimers.delete(appId);
+        stopDockAnimation(appId);
         if (!dockNodeMap.has(appId)) existing.remove();
+        fitDock();
       }, 1100)
     );
   }
@@ -598,6 +759,7 @@ function syncDiscreteTrackIndicators() {
 }
 
 function syncTrackProgress(playing, trackPosMs, durationMs, trackKey, syncSeq, forceResync) {
+  const sameDuration = durationMs === trackDurationMs;
   trackPlaying = Boolean(playing);
   trackDurationMs =
     typeof durationMs === "number" && Number.isFinite(durationMs) && durationMs > 1000
@@ -626,7 +788,7 @@ function syncTrackProgress(playing, trackPosMs, durationMs, trackKey, syncSeq, f
 
   const sameTrack = trackKey === lastTrackKey;
   const sameSeq = syncSeq === lastTrackSyncSeq;
-  if (sameTrack && sameSeq && !forceResync && progressFillAnim) {
+  if (sameTrack && sameSeq && sameDuration && !forceResync && progressFillAnim) {
     return;
   }
 
@@ -668,6 +830,10 @@ function stopLyricMotion() {
   if (lyricScrollAnim) {
     lyricScrollAnim.stop();
     lyricScrollAnim = null;
+  }
+  if (lyricEnterAnim) {
+    lyricEnterAnim.stop();
+    lyricEnterAnim = null;
   }
   if (dom.lyricFill) {
     dom.lyricFill.style.animation = "none";
@@ -755,6 +921,7 @@ function startLyricPlaybackMotion(durationMs, lineTotalMs = 0, lineElapsedMs = 0
 function updateLyrics(lyrics, forceResync = false) {
   latestLyrics = lyrics ? { ...lyrics } : null;
   latestLyricsAt = performance.now();
+  if (!screenAwake) return;
 
   const playing = Boolean(lyrics && lyrics.playing);
   const instrumental = Boolean(lyrics && lyrics.instrumental);
@@ -813,11 +980,15 @@ function updateLyrics(lyrics, forceResync = false) {
     }
   }
 
-  syncTrackProgress(playing, trackPosMs, trackDurMs, `${title}|${artist}`, syncSeq, forceResync);
+  const trackKey = title + "|" + artist;
+  const trackChanged = lastLyricTrackKey !== trackKey;
+  syncTrackProgress(playing, trackPosMs, trackDurMs, trackKey, syncSeq, forceResync);
 
   if (!shouldShowLine) {
     lastLyricShowing = false;
+    lastLineStart = null;
     lastLyricLine = "";
+    if (!playing) lastLyricTrackKey = "";
     lastLyricDurationMs = 0;
     lastLyricTotalMs = 0;
     lastLyricElapsedMs = 0;
@@ -845,7 +1016,10 @@ function updateLyrics(lyrics, forceResync = false) {
   }
 
   lastLyricShowing = true;
-  const lineChanged = line !== lastLyricLine;
+  lastLyricTrackKey = trackKey;
+  const start = lyrics.line_start_ms ?? null;
+  const lineChanged = line !== lastLyricLine || start !== lastLineStart || trackChanged;
+  lastLineStart = start;
   const seqChanged = syncSeq !== lastLyricSyncSeq;
 
   if (lineChanged || seqChanged || forceResync) {
@@ -862,7 +1036,7 @@ function updateLyrics(lyrics, forceResync = false) {
     startLyricPlaybackMotion(durationMs, lineTotalMs, lineElapsedMs);
 
     if (lineChanged && dom.lyricWrap) {
-      animate(
+      lyricEnterAnim = animate(
         dom.lyricWrap,
         { opacity: [0, 1], y: [12, 0] },
         { duration: 0.42, ease: [0.22, 1, 0.36, 1] }
@@ -892,6 +1066,30 @@ function resetWsHeartbeat(socket) {
 let sleepVeilEl = null;
 
 function setScreenAwake(awake) {
+  if (screenAwake === awake) return;
+  screenAwake = awake;
+  document.body.classList.toggle("is-sleeping", !awake);
+  window.clearTimeout(clockTimer);
+  clockTimer = null;
+  if (!awake) {
+    if (pendingTheme) {
+      // 休眠前立刻完成待切主题并落盘，避免熄屏期间悬空定时器操作 DOM
+      window.clearTimeout(themeTimer);
+      const next = pendingTheme;
+      pendingTheme = null;
+      mountThemeImmediately(next);
+      themeStageEl.classList.remove("is-switching");
+    }
+    dismissAlert(true);
+    clearAllDockExtinguish();
+    stopLyricMotion();
+    stopProgressAnimations();
+  } else {
+    if (currentTheme === "lange") syncLangeClockHands(themeStageEl);
+    renderDockApps(Array.from(appsMap.values()));
+    updateLyrics(buildLiveLyricsFromCache(), true);
+    tickClock();
+  }
   if (!sleepVeilEl) {
     sleepVeilEl = document.createElement("div");
     sleepVeilEl.className = "screen-sleep-veil";
@@ -908,7 +1106,27 @@ function setScreenAwake(awake) {
   }
 }
 
-function handleServerMessage(raw) {
+function isDuplicateCrossChannelBadge(appId, unread, triggerIsland, source) {
+  const now = performance.now();
+  const prev = recentBadges.get(appId);
+  const nextUnread = Boolean(unread);
+  const nextTrigger = Boolean(triggerIsland);
+  if (
+    prev &&
+    prev.source !== source &&
+    prev.unread === nextUnread &&
+    prev.trigger === nextTrigger &&
+    now - prev.at < CROSS_CHANNEL_DEDUP_MS
+  ) {
+    // 单条跨通道广播副本最多去重一次，消耗令牌以免误拦紧随其后的同通道新提醒
+    recentBadges.delete(appId);
+    return true;
+  }
+  recentBadges.set(appId, { unread: nextUnread, trigger: nextTrigger, source, at: now });
+  return false;
+}
+
+function handleServerMessage(raw, source = "ws") {
   let msg;
   try {
     msg = JSON.parse(raw);
@@ -916,36 +1134,50 @@ function handleServerMessage(raw) {
     return;
   }
 
+  if (!msg || typeof msg !== "object") return;
   switch (msg.type) {
     case "ping":
       break;
     case "screen_power":
       setScreenAwake(Boolean(msg.awake));
       break;
-    case "init_state":
+    case "init_state": {
+      if (source === "ws" && wsSocket && window.DsbBridge?.onUsbConnection) {
+        window.DsbBridge.onUsbConnection(true);
+      }
       if (Array.isArray(msg.apps)) {
         appsMap.clear();
         for (const app of msg.apps) appsMap.set(app.id, { ...app });
       }
       latestLyrics = msg.lyrics ? { ...msg.lyrics } : null;
       latestLyricsAt = performance.now();
-      if (msg.theme && normalizeThemeId(msg.theme) !== currentTheme) {
-        switchThemeGracefully(msg.theme);
-      } else {
-        if (!isMounted) {
-          mountThemeImmediately(msg.theme || currentTheme);
-        } else {
-          renderDockApps(Array.from(appsMap.values()));
-          updateLyrics(msg.lyrics || null, true);
-        }
+      if (activeAlertId && !appsMap.get(activeAlertId)?.unread) dismissAlert();
+      const targetTheme = normalizeThemeId(msg.theme || currentTheme);
+      if (msg.theme && targetTheme === currentTheme) {
+        // 即使服务端主题与初始回退一致，也将规范 ID 落盘清洗可能损坏的离线缓存
+        persistTheme(targetTheme);
+      }
+      if (msg.awake === false) setScreenAwake(false);
+      switchThemeGracefully(targetTheme);
+      const waking = !screenAwake && msg.awake === true;
+      if (waking) setScreenAwake(true);
+      if (!pendingTheme && screenAwake && !waking) {
+        renderDockApps(Array.from(appsMap.values()));
+        updateLyrics(msg.lyrics || null, true);
       }
       break;
+    }
     case "theme_update":
       if (msg.theme) {
-        switchThemeGracefully(msg.theme);
+        const targetTheme = normalizeThemeId(msg.theme);
+        if (targetTheme === currentTheme) persistTheme(targetTheme);
+        switchThemeGracefully(targetTheme);
       }
       break;
     case "app_badge":
+      if (isDuplicateCrossChannelBadge(msg.app_id, msg.unread, msg.trigger_island, source)) {
+        break;
+      }
       updateAppBadge(msg.app_id, msg.unread, Boolean(msg.trigger_island));
       break;
     case "lyric_update":
@@ -957,6 +1189,7 @@ function handleServerMessage(raw) {
 }
 
 function connectWebSocket() {
+  if (bluetoothActive) return;
   if (wsReconnectTimerId !== null) {
     window.clearTimeout(wsReconnectTimerId);
     wsReconnectTimerId = null;
@@ -970,7 +1203,7 @@ function connectWebSocket() {
 
   const protocol = location.protocol === "https:" ? "wss:" : "ws:";
   const host = location.host || "127.0.0.1:8765";
-  const wsUrl = `${protocol}//${host}/ws`;
+  const wsUrl = window.DsbBridge ? "ws://127.0.0.1:8765/ws?client=usb" : `${protocol}//${host}/ws`;
 
   let socket;
   try {
@@ -990,13 +1223,14 @@ function connectWebSocket() {
   socket.addEventListener("message", (event) => {
     if (wsSocket !== socket) return;
     resetWsHeartbeat(socket);
-    handleServerMessage(event.data);
+    handleServerMessage(event.data, "ws");
   });
 
   socket.addEventListener("close", () => {
     if (wsSocket !== socket) return;
     clearWsHeartbeat();
     wsSocket = null;
+    window.DsbBridge?.onUsbConnection?.(false);
     scheduleReconnect();
   });
 
@@ -1007,7 +1241,7 @@ function connectWebSocket() {
 }
 
 function scheduleReconnect() {
-  if (wsReconnectTimerId !== null) return;
+  if (bluetoothActive || wsReconnectTimerId !== null) return;
   const delay = wsReconnectDelay;
   wsReconnectDelay = Math.min(5000, Math.round(wsReconnectDelay * 1.5));
   wsReconnectTimerId = window.setTimeout(() => {
@@ -1022,11 +1256,14 @@ function bootstrap() {
   for (const app of FALLBACK_APPS) {
     appsMap.set(app.id, { ...app });
   }
-  mountThemeImmediately("island");
+  const preview = !window.DsbBridge && window.parent !== window && new URLSearchParams(location.search).has("preview");
+  mountThemeImmediately(initialTheme());
   tickClock();
 
   window.addEventListener("resize", () => {
+    if (!screenAwake) return;
     syncIslandGeometryImmediately();
+    fitDock();
     if (lastLyricShowing && lastLyricLine) {
       const deltaMs =
         lastLyricSyncedAt > 0 ? Math.max(0, Math.round(performance.now() - lastLyricSyncedAt)) : 0;
@@ -1038,13 +1275,41 @@ function bootstrap() {
     }
   });
 
-  // 手机解锁亮屏或 WebView 回到前台时，立刻校对机械指针并请求实时快照
+  reduceMotion.addEventListener("change", () => {
+    if (currentTheme === "lange") syncLangeClockHands(themeStageEl);
+  });
+
+  if (preview) {
+    // 管理台预览使用同一套渲染器和本地样例，不接入真实通知通道。
+    window.addEventListener("message", ({ origin, source, data }) => {
+      if (origin !== location.origin || source !== window.parent || data?.type !== "preview") return;
+      setScreenAwake(data.visible !== false);
+      if (!screenAwake) return;
+      dismissAlert();
+      if (normalizeThemeId(data.theme) !== currentTheme) mountThemeImmediately(data.theme);
+      renderDockApps(FALLBACK_APPS);
+      const playing = data.mode === "lyrics" || data.mode === "music";
+      updateLyrics({
+        playing, instrumental: data.mode === "music", title: "星河入梦", artist: "夜航乐团",
+        line: data.mode === "lyrics" ? "灯火越过山海，落在你窗前" : "",
+        duration_ms: 9000, line_total_ms: 9000, track_duration_ms: 240000, track_pos_ms: 89000,
+      }, true);
+      if (data.mode === "alert") updateAppBadge("wechat", true, true);
+    });
+    return;
+  }
+
+  // 手机解锁亮屏或 WebView 回到前台时，立刻校对时钟与机械指针并请求实时快照
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return;
-    if (currentTheme === "lange") {
-      syncLangeClockHands(themeStageEl);
+    if (screenAwake) {
+      if (currentTheme === "lange") {
+        syncLangeClockHands(themeStageEl);
+      }
+      window.clearTimeout(clockTimer);
+      tickClock();
     }
-    if (window.DsbBridge && typeof window.DsbBridge.requestSync === "function") {
+    if (window.DsbBridge && (bluetoothActive || !window.DsbBridge.onUsbConnection)) {
       try {
         window.DsbBridge.requestSync();
       } catch {
@@ -1064,11 +1329,27 @@ function bootstrap() {
     }
   });
 
-  // 检测 Android 蓝牙原生桥：存在时通过原生通道收发，不再发起本地 WebSocket
+  // 蓝牙优先，短暂断开后允许新版手机壳尝试 USB 回环通道。任一时刻只接收一路数据。
   if (window.DsbBridge) {
+    window.__dsbBluetooth = (connected) => {
+      bluetoothActive = Boolean(connected);
+      if (!bluetoothActive) {
+        if (window.DsbBridge.onUsbConnection && !wsSocket) scheduleReconnect();
+        return;
+      }
+      window.clearTimeout(wsReconnectTimerId);
+      wsReconnectTimerId = null;
+      wsReconnectDelay = 1500;
+      clearWsHeartbeat();
+      const previous = wsSocket;
+      wsSocket = null;
+      previous?.close();
+      window.DsbBridge.onUsbConnection?.(false);
+    };
     window.__dsbOnMessage = (payload) => {
+      if (window.DsbBridge.onUsbConnection && !bluetoothActive) return;
       if (typeof payload === "string") {
-        handleServerMessage(payload);
+        handleServerMessage(payload, "bt");
       }
     };
     if (typeof window.DsbBridge.onWebReady === "function") {

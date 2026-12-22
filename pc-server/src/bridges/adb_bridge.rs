@@ -30,6 +30,7 @@ pub struct AdbBridge {
     adb_bin: String,
     port: u16,
     status: RwLock<AdbStatus>,
+    reconnect: tokio::sync::Mutex<()>,
 }
 
 impl AdbBridge {
@@ -49,6 +50,7 @@ impl AdbBridge {
             adb_bin,
             port,
             status: RwLock::new(initial),
+            reconnect: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -57,8 +59,10 @@ impl AdbBridge {
         self.status.read().await.clone()
     }
 
-    /// 扫描已连接 USB 设备并建立 adb reverse tcp:<port> tcp:<port> 通道
+    /// 扫描已连接 USB 设备并建立 adb reverse tcp:8765 tcp:<port> 通道
     pub async fn connect_and_reverse(&self) -> AdbStatus {
+        let _guard = self.reconnect.lock().await;
+        let previous = self.status.read().await.device_serial.clone();
         let mut next = AdbStatus {
             adb_bin: self.adb_bin.clone(),
             adb_available: false,
@@ -82,10 +86,13 @@ impl AdbBridge {
             }
         };
 
-        let Some((serial, model)) = parse_first_online_device(&devices_out) else {
-            next.last_error = Some("未检测到已授权的 USB Android 设备".to_string());
-            *self.status.write().await = next.clone();
-            return next;
+        let (serial, model) = match select_device(&devices_out, previous.as_deref()) {
+            Ok(device) => device,
+            Err(err) => {
+                next.last_error = Some(err.into());
+                *self.status.write().await = next.clone();
+                return next;
+            }
         };
 
         next.connected = true;
@@ -94,7 +101,7 @@ impl AdbBridge {
 
         let tcp_spec = format!("tcp:{}", self.port);
         match self
-            .run_adb(&["-s", &serial, "reverse", &tcp_spec, &tcp_spec])
+            .run_adb(&["-s", &serial, "reverse", "tcp:8765", &tcp_spec])
             .await
         {
             Ok(_) => {
@@ -133,7 +140,7 @@ impl AdbBridge {
         };
         if needs_reconnect {
             let st = self.connect_and_reverse().await;
-            if !st.connected {
+            if !st.reverse_active {
                 return Err(st
                     .last_error
                     .unwrap_or_else(|| "未检测到已连接的 USB Android 设备".to_string()));
@@ -155,7 +162,7 @@ impl AdbBridge {
 
     async fn run_adb(&self, args: &[&str]) -> Result<String, String> {
         let mut cmd = Command::new(&self.adb_bin);
-        cmd.args(args);
+        cmd.args(args).kill_on_drop(true);
 
         #[cfg(windows)]
         cmd.creation_flags(CREATE_NO_WINDOW);
@@ -163,7 +170,12 @@ impl AdbBridge {
         let output = timeout(ADB_CMD_TIMEOUT, cmd.output())
             .await
             .map_err(|_| format!("执行 {} 超时", self.adb_bin))?
-            .map_err(|e| format!("无法启动 {}（请确认已安装或配置在 PATH 中）: {e}", self.adb_bin))?;
+            .map_err(|e| {
+                format!(
+                    "无法启动 {}（请确认已安装或配置在 PATH 中）: {e}",
+                    self.adb_bin
+                )
+            })?;
 
         let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
@@ -202,28 +214,41 @@ fn resolve_adb_binary(configured: Option<&str>) -> String {
     "adb".to_string()
 }
 
-/// 从 `adb devices -l` 输出中解析第一台处于 online (`device`) 状态的设备序列号与机型
-fn parse_first_online_device(output: &str) -> Option<(String, Option<String>)> {
+/// 优先使用已选中的设备，否则只自动选择唯一的 USB 手机，避免给模拟器或另一台手机发按键。
+fn select_device(
+    output: &str,
+    previous: Option<&str>,
+) -> Result<(String, Option<String>), &'static str> {
+    let mut devices = Vec::new();
     for line in output.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty()
-            || trimmed.starts_with("List of devices")
-            || trimmed.starts_with('*')
-        {
+        let mut parts = line.split_whitespace();
+        let Some(serial) = parts.next() else { continue };
+        if parts.next() != Some("device") || serial.starts_with("emulator-") {
             continue;
         }
-
-        let mut parts = trimmed.split_whitespace();
-        let serial = parts.next()?;
-        let state = parts.next()?;
-        if state != "device" {
-            continue;
+        let model = parts.clone().find_map(|s| s.strip_prefix("model:"));
+        let usb = parts.any(|s| s.starts_with("usb:"));
+        if Some(serial) == previous {
+            return Ok((serial.into(), model.map(str::to_string)));
         }
-
-        let model = parts
-            .find_map(|token| token.strip_prefix("model:"))
-            .map(|m| m.to_string());
-        return Some((serial.to_string(), model));
+        devices.push((serial, model, usb));
     }
-    None
+    if devices.iter().any(|d| d.2) {
+        devices.retain(|d| d.2);
+    }
+    match devices.as_slice() {
+        [] => Err("未检测到已授权的 USB Android 手机"),
+        [(serial, model, _)] => Ok(((*serial).into(), model.map(str::to_string))),
+        _ => Err("有多台 Android 设备，请只保留目标手机再重连"),
+    }
+}
+
+#[test]
+fn prioritize_usb_and_avoid_ambiguous_devices() {
+    let devices = "emulator-5554 device model:Test\nphone device usb:1 model:Phone";
+    assert_eq!(select_device(devices, None).unwrap().0, "phone");
+    let two = format!("{devices}\nother device usb:2 model:Other");
+    assert!(select_device(&two, None).is_err());
+    assert_eq!(select_device(&two, Some("other")).unwrap().0, "other");
+    assert!(select_device("offline unauthorized", None).is_err());
 }

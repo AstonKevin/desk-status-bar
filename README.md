@@ -1,69 +1,40 @@
-# 桌面副屏状态条（Desk Status Bar）
+# Desk Status Bar 桌面副屏
 
-专为横置于电脑主显示器正下方的闲置 Android 手机（如 `TYH632M`，`1600 × 720` / 20:9）打造的无声、无震动、零轮询轻量桌面状态副屏。
+把横放的 Android 手机用作 Windows 副屏，显示时间、QQ 音乐歌词、纯音乐信息和应用未读提醒。电脑服务只监听本机回环地址，手机端内置 21 套主题。歌词未命中本地缓存时，电脑会向 LRCLIB 或网易云音乐查询歌曲信息。
 
-## 架构概览
+## 开始使用
 
-| 模块 | 目录 | 特性与实测体积 |
-| :--- | :--- | :--- |
-| **PC 端后台服务** | `pc-server/` | Rust 单文件 `.exe`（实测 `1.39 MB`、零外部 DLL 依赖、私有内存约 `5.7 MB`、空载 CPU `≈ 0%`），内嵌全部前端与管理台，静默驻留系统托盘。 |
-| **副屏展示页** | `web-display/` | Vanilla JS + 独立版 `motion` 物理动效，内置 **9 套纯矢量高定实体工艺艺术主题**（按需单挂载零闲置内存）、离线裁剪表盘衬线体子集（`3.1 KB`）、柔光羽化逐字推进歌词（支持超长句平滑滚动与拖动进度同步）、两段式余晖渐进熄灭未读小图标，打包产物 gzip 约 `50 KB`。 |
-| **PC 端管理台** | `web-admin/` | 极简原生 HTML/CSS/JS（约 `48 KB`），托管于 `http://127.0.0.1:8765/admin`，支持 9 套艺术主题一键热切换与软件规则热更新，不额外占用桌面窗口内存。 |
-| **Android 全屏壳** | `android-shell/` | 纯原生 Kotlin `android.app.Activity` + `WebView`，零第三方 UI 库，开启 R8 极限压缩（实测 Release APK `18.7 KB`）。 |
+1. 运行 `desk-status-bar.exe`，从系统托盘打开管理台。默认地址为 [本机管理台](http://127.0.0.1:8765/admin)。
+2. 在系统蓝牙设置里配对手机和电脑。安装并打开 APK，允许访问附近设备。副屏会优先连接上次成功使用的电脑。
+3. 悬停在主题卡片上，或用预览区左右箭头切换。可查看时钟、歌词、纯音乐和提醒四种状态。点击卡片或「应用主题」才会保存并同步，预览使用本地示例。
+4. 在「通知软件规则」中扫描窗口或添加应用，浏览器规则需填写标题关键词。选择「测试推送」验证图标。程序切回对应窗口后会清除未读，也可在管理台手动熄灭。空间不足时，`+N` 表示收纳的未读应用数。
 
-## 核心功能
+## 连接与恢复
 
-- **9 套高定实体工艺副屏主题（管理台一键热切换）**：
-  - 高定灵动岛（环绕流光切角）、朗格萨克森天文月相表盘（真机械扫秒＋大日历）、1974 IN-18 真空辉光电子管（6 支电子管＋VFD 歌词窗）、宋代马远夜山手卷（五重烟岚＋朱砂闲章）、徕卡 M11 光学旁轴取景器（亮线框＋红针测光尺）、巴黎 1925 黑金阶梯浮雕座钟（翡翠冠冕＋黄金慢摆）、意大利 Solari 1966 机械翻页钟（碳黑叶片铰链＋纯 GPU 3D 重力下翻）、维也纳歌剧院丝绒黑胶沙龙（常驻 12 寸实体黑胶＋唱臂随进度落针）、麦景图 Hi-Fi 湖蓝双指针 VU 功放（双湖蓝模拟表头＋翠绿黑玻铭文＋实体铝合金旋钮）；
-  - 全部采用纯矢量与 GPU 动画（零 `filter: blur`、零重型位图、零高频轮询），主题幕间交叉柔和切换，静默大时钟 ↔ 听歌沉浸错峰过渡。
-- **纯事件驱动通知监听与余晖渐进熄灭**：
-  - 微信 / QQ：Win32 Shell Hook（`HSHELL_FLASH`）监听任务栏闪烁；
-  - Antigravity / Gemini / Claude / OpenAI：通过 Windows 原生 WinRT `UserNotificationListener` 事件回调与系统通知横幅显现事件双通道零轮询捕获 Toast，同时支持本地 Webhook `POST /api/notify`；
-  - 严格无超时消除：基于 `SetWinEventHook` 监听前台窗口切换与浏览器标签页标题变化，仅在切回对应软件窗口后以两段式灯丝余晖平滑熄灭并收合空间。
-- **QQ 音乐单行柔光推进歌词与毫秒级进度同步**：通过原生 WinRT SMTC 事件回调获取曲目、实时播放位置与进度条拖动跳变（防无关会话切换掉线与切歌残留），基于系统原生 WinHTTP 按「本地磁盘缓存 → `LRCLIB` → 网易云公开接口」三级获取 LRC 同步歌词，按下一句时间戳精准单次睡眠推送，暂停即挂起（0 CPU）；前端采用全版本 Android WebView 原生兼容的 CSS 柔光羽化遮罩推进与超长句平滑水平滚动。
-- **USB ADB 桥接与锁屏联动**：自动执行 `adb reverse tcp:8765 tcp:8765` 并支持 USB 热插拔自动重连；监听 `WTS_SESSION_LOCK` / `WTS_SESSION_UNLOCK`，电脑锁屏自动熄灭手机屏幕，解锁自动点亮。
-- **托盘与可视化热更新管理**：托盘右键支持「打开管理端 / 拉起手机副屏 / 重连 ADB / 开机自启 / 退出」；管理台支持一键扫描运行中窗口与浏览器 PWA、`ExtractIconExW` 自动提取 `.exe` 原生图标为 PNG、自定义主题色与测试推送，所有改动实时写盘并热生效。
+- 蓝牙优先。连接中断后，手机会尝试 USB 回环通道。使用 USB 需要安装 ADB、开启手机 USB 调试并授权此电脑。手机端口固定为 `8765`，电脑端口取自配置。出现多台候选设备时，请只保留目标手机并点「重连设备」。
+- 管理台将已建立数据连接的手机与浏览器分开计数。「USB 已转发」只表示通道准备好，手机应用仍需启动。蓝牙无数据达到 45 秒会断开重试。
+- 锁屏时暂停副屏场景，重连快照会恢复电脑当前的亮暗状态。授权的 ADB 可发送实体熄屏和亮屏指令。纯蓝牙模式下，手机系统深度休眠后可能需要手动点亮。
+- 服务默认把配置和图标放在 EXE 同级的 `data` 目录。也可通过 `DESK_DATA_DIR` 指定目录。从含 `Cargo.toml` 的目录启动时，开发模式使用该目录的 `data`。
+- 保存时保留上一份可解析的 `config.json.bak`。配置损坏后进入只读状态，管理台提示文件位置。先退出托盘程序并另存损坏文件，检查备份内容后再复制为 `config.json` 并重启。
+- 旧版歌词缓存保持原样。新版按曲名、歌手和时长区分缓存，首次播放可能重新查询。Webhook 只接受已启用且勾选该通道的应用。
 
-## 构建与验收指引
+## 从旧版升级
 
-### 1. 构建副屏前端（供 Rust 内嵌）
+退出旧版托盘程序，备份原 EXE，在原目录替换 EXE，保留 `data` 和已有的 ADB 文件。重新启动后，手机上用同一签名的新 APK 覆盖安装。主题资源内置于 APK，单独更换 EXE 无法更新手机离线页面。
+
+## 开发与验证
+
+以下命令均从仓库根目录执行。需要 Node.js 22 或更高版本、Rust、JDK 21 和 Android SDK 34。首次构建先用 `npm --prefix web-display ci` 安装依赖。
 
 ```powershell
-cd web-display
-npm install
-npm run build
+npm --prefix web-display run build
+cargo test --manifest-path pc-server/Cargo.toml --locked -- --include-ignored
+cargo build --manifest-path pc-server/Cargo.toml --release --locked --target-dir pc-server/target/theme-preview
+Push-Location android-shell
+.\gradlew.bat assembleRelease lintDebug
+Pop-Location
 ```
 
-### 2. 编译 PC 端单文件 Release `.exe`（需已安装 Rust 工具链）
-
-```powershell
-cd pc-server
-cargo build --release
-```
-
-输出文件：`pc-server\target\release\desk-status-bar.exe`
-
-**体积与内存核验**：
-
-```powershell
-# 核验单文件体积（目标 <= 15 MB）
-$exe = Get-Item "pc-server\target\release\desk-status-bar.exe"
-"{0:N2} MB" -f ($exe.Length / 1MB)
-
-# 运行后核验常驻内存（目标 <= 20 MB）
-Get-Process desk-status-bar | Select-Object Name, @{N='WorkingSetMB';E={[math]::Round($_.WorkingSet64/1MB,2)}}, CPU
-```
-
-### 3. 构建并安装 Android 全屏壳 APK
-
-详细步骤见 [android-shell/README.md](android-shell/README.md)。
-
-```powershell
-cd android-shell
-.\gradlew.bat assembleRelease
-adb reverse tcp:8765 tcp:8765
-adb install -r "app\build\outputs\apk\release\app-release.apk"
-adb shell am start -n com.link.deskstatusbar/.MainActivity
-```
-
-> 建议在副屏手机设置中将锁屏方式设为「无锁屏」，确保电脑解锁唤醒手机后直接展示全屏状态条。
+- 前端构建会核对三端主题目录、主题节点和离线资源。Rust 测试使用临时目录与随机端口，包含真实 HTTP 和 WebSocket 通信测试。
+- 电脑产物位于 `pc-server/target/theme-preview/release/desk-status-bar.exe`，与常驻服务分开。手机产物位于 `android-shell/app/build/outputs/apk/release/app-release.apk`，个人版沿用本机调试签名。
+- 详见 [前端交付手册](FRONTEND_HANDOFF.md) 和 [Android 安装及构建说明](android-shell/README.md)。

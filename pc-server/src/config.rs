@@ -10,13 +10,31 @@ pub const DEFAULT_THEME: &str = "island";
 
 /// 合法副屏主题 ID 白名单（与 web-display/src/themes.js 保持一致）
 pub const VALID_THEMES: &[&str] = &[
-    "island", "lange", "nixie", "song", "leica", "deco", "solari", "opera", "mcintosh",
-    "whale", "mesa", "tape", "orbit", "rainshop", "airmail",
-    "windmill", "changan", "orchid", "lunar", "nightline", "pinball",
+    "island",
+    "lange",
+    "nixie",
+    "song",
+    "leica",
+    "deco",
+    "solari",
+    "opera",
+    "mcintosh",
+    "whale",
+    "mesa",
+    "tape",
+    "orbit",
+    "rainshop",
+    "airmail",
+    "windmill",
+    "changan",
+    "orchid",
+    "lunar",
+    "nightline",
+    "pinball",
 ];
 
 pub fn is_valid_theme(id: &str) -> bool {
-    VALID_THEMES.iter().any(|t| *t == id)
+    VALID_THEMES.contains(&id)
 }
 
 /// 单个应用的通知监听通道配置
@@ -221,34 +239,52 @@ pub fn resolve_data_dir() -> PathBuf {
     PathBuf::from("data")
 }
 
-/// 加载配置文件；若不存在则生成默认配置并落盘
-pub fn load_or_init_config(data_dir: &Path) -> AppConfig {
-    let _ = fs::create_dir_all(data_dir.join("icons"));
-    let _ = fs::create_dir_all(data_dir.join("lyrics_cache"));
-
-    let config_path = data_dir.join("config.json");
-    if let Ok(raw) = fs::read_to_string(&config_path) {
-        if let Ok(parsed) = serde_json::from_str::<AppConfig>(&raw) {
-            return parsed;
+/// 只有首次启动才创建默认配置。旧文件读取失败时保持原样，交给管理台提示。
+pub fn load_or_init_config(data_dir: &Path) -> Result<AppConfig, String> {
+    let path = data_dir.join("config.json");
+    match fs::read_to_string(&path) {
+        Ok(raw) => serde_json::from_str(raw.trim_start_matches('\u{feff}'))
+            .map_err(|err| format!("配置格式错误（{err}），请检查 {}", path.display())),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            let cfg = AppConfig::default();
+            save_config(data_dir, &cfg)?;
+            Ok(cfg)
         }
-        eprintln!("[config] config.json 解析失败，将回退到默认配置");
+        Err(err) => Err(format!("无法读取 {}（{err}）", path.display())),
     }
-
-    let default_cfg = AppConfig::default();
-    if let Err(err) = save_config(data_dir, &default_cfg) {
-        eprintln!("[config] 写入默认 config.json 失败: {err}");
-    }
-    default_cfg
 }
 
-/// 将配置原子化写入 data/config.json
+/// 调用方串行提交。只备份能够重新读取的配置，保留最近一次成功的版本。
 pub fn save_config(data_dir: &Path, config: &AppConfig) -> Result<(), String> {
     fs::create_dir_all(data_dir).map_err(|e| format!("创建数据目录失败: {e}"))?;
-    let config_path = data_dir.join("config.json");
-    let tmp_path = data_dir.join("config.json.tmp");
-    let content =
-        serde_json::to_string_pretty(config).map_err(|e| format!("序列化配置失败: {e}"))?;
-    fs::write(&tmp_path, content).map_err(|e| format!("写入临时配置失败: {e}"))?;
-    fs::rename(&tmp_path, &config_path).map_err(|e| format!("替换配置文件失败: {e}"))?;
+    let path = data_dir.join("config.json");
+    let tmp = data_dir.join("config.json.tmp");
+    let content = serde_json::to_vec_pretty(config).map_err(|e| format!("序列化配置失败: {e}"))?;
+    let previous = if path
+        .try_exists()
+        .map_err(|e| format!("无法访问原配置: {e}"))?
+    {
+        let old = fs::read_to_string(&path).map_err(|e| format!("读取原配置失败: {e}"))?;
+        serde_json::from_str::<AppConfig>(old.trim_start_matches('\u{feff}'))
+            .map_err(|e| format!("原配置无法解析，已停止覆盖: {e}"))?;
+        Some(old)
+    } else {
+        None
+    };
+    // 先确保新临时配置写入成功，再更新 .bak 备份，避免写入失败时覆盖掉上一版备份
+    fs::write(&tmp, content).map_err(|e| format!("写入临时配置失败: {e}"))?;
+    if let Some(old) = previous {
+        let backup = data_dir.join("config.json.bak.tmp");
+        if let Err(e) = fs::write(&backup, old)
+            .and_then(|_| fs::rename(&backup, data_dir.join("config.json.bak")))
+        {
+            let _ = fs::remove_file(&tmp);
+            return Err(format!("备份配置失败: {e}"));
+        }
+    }
+    if let Err(e) = fs::rename(&tmp, &path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("替换配置文件失败: {e}"));
+    }
     Ok(())
 }
