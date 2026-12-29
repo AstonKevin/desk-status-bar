@@ -1,7 +1,7 @@
 //! Windows 原生系统托盘（Shell_NotifyIconW）、番茄钟到点提醒与开机自启注册表管理
 //! 零额外第三方托盘/音频依赖，复用隐藏消息窗口实现极致小体积与低内存
 
-use crate::pomodoro::PomodoroState;
+use crate::pomodoro::{PomodoroPhase, PomodoroState, PomodoroStatus};
 
 #[cfg(windows)]
 pub const WM_TRAYICON: u32 = 0x8001; // WM_APP + 1
@@ -34,16 +34,15 @@ pub struct PomodoroMenuItem {
 
 /// 根据当前番茄钟快照构造托盘右键动态快捷菜单项
 pub fn build_pomodoro_menu_items(pomo: &PomodoroState) -> Vec<PomodoroMenuItem> {
-    let stage_text = match pomo.phase.as_str() {
-        "focus" => format!("专注 {}/{}", pomo.cycle, pomo.total_cycles),
-        "short_break" => format!("短休息 {}/{}", pomo.cycle, pomo.total_cycles),
-        "long_break" => "长休息".to_string(),
-        _ => "专注".to_string(),
+    let stage_text = match pomo.phase {
+        PomodoroPhase::Focus => format!("专注 {}/{}", pomo.cycle, pomo.total_cycles),
+        PomodoroPhase::ShortBreak => format!("短休息 {}/{}", pomo.cycle, pomo.total_cycles),
+        PomodoroPhase::LongBreak => "长休息".to_string(),
     };
     let time_text = format_remaining_clock(pomo.remaining_ms);
 
-    match pomo.status.as_str() {
-        "running" => vec![
+    match pomo.status {
+        PomodoroStatus::Running => vec![
             PomodoroMenuItem {
                 cmd_id: 0,
                 label: format!("番茄钟：{stage_text} · {time_text}"),
@@ -65,7 +64,7 @@ pub fn build_pomodoro_menu_items(pomo: &PomodoroState) -> Vec<PomodoroMenuItem> 
                 disabled: false,
             },
         ],
-        "paused" => vec![
+        PomodoroStatus::Paused => vec![
             PomodoroMenuItem {
                 cmd_id: 0,
                 label: format!("番茄钟：已暂停 · {stage_text} · {time_text}"),
@@ -87,16 +86,16 @@ pub fn build_pomodoro_menu_items(pomo: &PomodoroState) -> Vec<PomodoroMenuItem> 
                 disabled: false,
             },
         ],
-        "waiting" => {
-            let status_hint = if pomo.phase == "focus" {
+        PomodoroStatus::Waiting => {
+            let status_hint = if pomo.phase == PomodoroPhase::Focus {
                 "番茄钟：专注完成，等待确认"
             } else {
                 "番茄钟：休息结束，等待确认"
             };
-            let next_label = match pomo.next_phase.as_str() {
-                "short_break" => "开始短休息",
-                "long_break" => "开始长休息",
-                _ => "开始下一轮专注",
+            let next_label = match pomo.next_phase {
+                PomodoroPhase::ShortBreak => "开始短休息",
+                PomodoroPhase::LongBreak => "开始长休息",
+                PomodoroPhase::Focus => "开始下一轮专注",
             };
             vec![
                 PomodoroMenuItem {
@@ -116,7 +115,7 @@ pub fn build_pomodoro_menu_items(pomo: &PomodoroState) -> Vec<PomodoroMenuItem> 
                 },
             ]
         }
-        _ => vec![PomodoroMenuItem {
+        PomodoroStatus::Idle => vec![PomodoroMenuItem {
             cmd_id: CMD_POMO_START,
             label: "开始番茄专注".to_string(),
             disabled: false,
@@ -239,7 +238,7 @@ pub fn open_admin_in_browser(port: u16) {
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
     let url = format!("http://127.0.0.1:{port}/admin");
-    let url_w: Vec<u16> = url.encode_utf16().chain(std::iter::once(0)).collect();
+    let url_w = crate::collectors::to_wide_null(&url);
     unsafe {
         ShellExecuteW(
             None,
@@ -285,10 +284,7 @@ pub mod win32_tray {
         nid.uCallbackMessage = WM_TRAYICON;
         nid.hIcon = icon;
 
-        let tip = "Desk Status Bar";
-        for (slot, code_unit) in nid.szTip.iter_mut().zip(tip.encode_utf16()) {
-            *slot = code_unit;
-        }
+        write_utf16_fixed(&mut nid.szTip, "Desk Status Bar");
 
         if Shell_NotifyIconW(NIM_ADD, &nid).as_bool() {
             TRAY_HWND.store(hwnd.0 as usize, Ordering::Release);
@@ -364,11 +360,7 @@ pub mod win32_tray {
 
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
         for item in build_pomodoro_menu_items(pomo) {
-            let wide: Vec<u16> = item
-                .label
-                .encode_utf16()
-                .chain(std::iter::once(0))
-                .collect();
+            let wide = crate::collectors::to_wide_null(&item.label);
             let flags = if item.disabled {
                 MF_STRING | MF_GRAYED | MF_DISABLED
             } else {
@@ -609,7 +601,7 @@ mod win32_registry {
             let op_res = if enable {
                 let exe = std::env::current_exe().map_err(|e| format!("获取程序路径失败: {e}"))?;
                 let cmd = format!("\"{}\"", exe.display());
-                let wide: Vec<u16> = cmd.encode_utf16().chain(std::iter::once(0)).collect();
+                let wide = crate::collectors::to_wide_null(&cmd);
                 let bytes = std::slice::from_raw_parts(
                     wide.as_ptr() as *const u8,
                     wide.len() * std::mem::size_of::<u16>(),

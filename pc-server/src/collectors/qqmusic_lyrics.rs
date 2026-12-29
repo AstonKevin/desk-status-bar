@@ -877,8 +877,7 @@ mod smtc_impl {
 
         // 切歌时在阻塞线程池异步匹配本地缓存或公开 LRC 接口，绝不阻塞 SMTC 事件主循环
         tokio::task::spawn_blocking(move || {
-            let lrc_raw = fetch_or_load_lrc(&dir, &title, &artist, duration_secs);
-            let lines = lrc_raw.map(|raw| parse_lrc(&raw)).unwrap_or_default();
+            let lines = fetch_or_load_lrc(&dir, &title, &artist, duration_secs).unwrap_or_default();
             if lines.is_empty() {
                 println!("[qqmusic] 未匹配到同步歌词: {} - {}", title, artist);
             } else {
@@ -1006,29 +1005,39 @@ mod smtc_impl {
 
     // ==================== 级联歌词检索（缓存 -> LRCLIB -> 网易云兜底） ====================
 
+    fn parse_non_empty_lrc(raw: &str) -> Option<Vec<LyricLine>> {
+        let lines = parse_lrc(raw);
+        if lines.is_empty() {
+            None
+        } else {
+            Some(lines)
+        }
+    }
+
+    /// 检索并仅解析一次 LRC，避免对每首中文歌重复执行 Win32 繁简转换
     fn fetch_or_load_lrc(
         cache_dir: &Path,
         title: &str,
         artist: &str,
         duration_secs: u64,
-    ) -> Option<String> {
+    ) -> Option<Vec<LyricLine>> {
         // 1. 优先命中本地磁盘缓存（同一首歌绝不重复联网）
-        if let Some(cached) = load_cached_lrc(cache_dir, title, artist, duration_secs)
-            .filter(|raw| !parse_lrc(raw).is_empty())
+        if let Some(lines) = load_cached_lrc(cache_dir, title, artist, duration_secs)
+            .and_then(|r| parse_non_empty_lrc(&r))
         {
-            return Some(cached);
+            return Some(lines);
         }
 
         // 2. 主源：LRCLIB 开放同步歌词 API（精准匹配 -> 关键词搜索）
-        if let Some(lrc) = fetch_from_lrclib(title, artist, duration_secs) {
-            save_cached_lrc(cache_dir, title, artist, duration_secs, &lrc);
-            return Some(lrc);
+        if let Some((raw, lines)) = fetch_from_lrclib(title, artist, duration_secs) {
+            save_cached_lrc(cache_dir, title, artist, duration_secs, &raw);
+            return Some(lines);
         }
 
         // 3. 中文曲库兜底：网易云公开歌词接口
-        if let Some(lrc) = fetch_from_netease(title, artist, duration_secs) {
-            save_cached_lrc(cache_dir, title, artist, duration_secs, &lrc);
-            return Some(lrc);
+        if let Some((raw, lines)) = fetch_from_netease(title, artist, duration_secs) {
+            save_cached_lrc(cache_dir, title, artist, duration_secs, &raw);
+            return Some(lines);
         }
 
         None
@@ -1073,7 +1082,11 @@ mod smtc_impl {
         assert!(!matches_track("夜航", "测试", 180, "夜行", "测试", 177.0));
     }
 
-    fn fetch_from_lrclib(title: &str, artist: &str, duration_secs: u64) -> Option<String> {
+    fn fetch_from_lrclib(
+        title: &str,
+        artist: &str,
+        duration_secs: u64,
+    ) -> Option<(String, Vec<LyricLine>)> {
         let clean_title = clean_track_title(title);
 
         // 2a. 精确检索 /api/get
@@ -1089,8 +1102,8 @@ mod smtc_impl {
         if let Some(body) = winhttp_https_get("lrclib.net", &get_path, None) {
             if let Ok(json) = serde_json::from_str::<serde_json::Value>(&body) {
                 if let Some(synced) = json.get("syncedLyrics").and_then(|v| v.as_str()) {
-                    if !parse_lrc(synced).is_empty() {
-                        return Some(synced.to_string());
+                    if let Some(lines) = parse_non_empty_lrc(synced) {
+                        return Some((synced.to_string(), lines));
                     }
                 }
             }
@@ -1115,8 +1128,8 @@ mod smtc_impl {
                         continue;
                     }
                     if let Some(synced) = item.get("syncedLyrics").and_then(|v| v.as_str()) {
-                        if !parse_lrc(synced).is_empty() {
-                            return Some(synced.to_string());
+                        if let Some(lines) = parse_non_empty_lrc(synced) {
+                            return Some((synced.to_string(), lines));
                         }
                     }
                 }
@@ -1126,7 +1139,11 @@ mod smtc_impl {
         None
     }
 
-    fn fetch_from_netease(title: &str, artist: &str, duration_secs: u64) -> Option<String> {
+    fn fetch_from_netease(
+        title: &str,
+        artist: &str,
+        duration_secs: u64,
+    ) -> Option<(String, Vec<LyricLine>)> {
         let clean_title = clean_track_title(title);
         let query = format!("{clean_title} {artist}");
         let search_path = format!(
@@ -1171,8 +1188,8 @@ mod smtc_impl {
                 continue;
             };
             if let Some(lrc) = lyric_json.pointer("/lrc/lyric").and_then(|v| v.as_str()) {
-                if !parse_lrc(lrc).is_empty() {
-                    return Some(lrc.to_string());
+                if let Some(lines) = parse_non_empty_lrc(lrc) {
+                    return Some((lrc.to_string(), lines));
                 }
             }
         }
@@ -1194,10 +1211,6 @@ mod smtc_impl {
         }
     }
 
-    fn to_wide_null(s: &str) -> Vec<u16> {
-        s.encode_utf16().chain(std::iter::once(0)).collect()
-    }
-
     fn winhttp_https_get(host: &str, path: &str, extra_headers: Option<&str>) -> Option<String> {
         unsafe {
             let hsession = WinHttpOpen(
@@ -1212,7 +1225,7 @@ mod smtc_impl {
             }
             let _session_guard = WinHttpHandle(hsession);
 
-            let host_w = to_wide_null(host);
+            let host_w = crate::collectors::to_wide_null(host);
             let hconnect = WinHttpConnect(
                 hsession,
                 PCWSTR(host_w.as_ptr()),
@@ -1224,7 +1237,7 @@ mod smtc_impl {
             }
             let _connect_guard = WinHttpHandle(hconnect);
 
-            let path_w = to_wide_null(path);
+            let path_w = crate::collectors::to_wide_null(path);
             let hrequest = WinHttpOpenRequest(
                 hconnect,
                 w!("GET"),

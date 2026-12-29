@@ -149,7 +149,13 @@ async fn snapshots_recover_power_state_and_repeated_lines() {
     let mut events = s.tx.subscribe();
     line.track_duration_ms = 240000;
     s.update_lyrics(line.clone()).await;
-    assert!(events.try_recv().is_ok());
+    let payload: serde_json::Value = serde_json::from_str(&events.try_recv().unwrap()).unwrap();
+    // 校验 flatten 后 JSON 字段仍保持扁平结构，兼容副屏既有协议
+    assert_eq!(payload["type"], "lyric_update");
+    assert_eq!(payload["line"], "同一句");
+    assert_eq!(payload["line_start_ms"], 1000);
+    assert_eq!(payload["track_duration_ms"], 240000);
+    assert!(payload.get("lyric").is_none());
     line.line_start_ms = 3300;
     s.update_lyrics(line.clone()).await;
     assert!(events.try_recv().is_ok());
@@ -335,7 +341,7 @@ fn pomodoro_config_validation_boundaries() {
 
 #[test]
 fn pomodoro_state_machine_cycles_pause_resume_and_reset() {
-    use crate::pomodoro::{PomodoroCore, PomodoroStats};
+    use crate::pomodoro::{PomodoroCore, PomodoroPhase, PomodoroStats, PomodoroStatus};
     use std::time::Instant;
 
     let cfg = PomodoroConfig {
@@ -351,9 +357,9 @@ fn pomodoro_state_machine_cycles_pause_resume_and_reset() {
     // 初始 idle 快照核验
     let init = core.snapshot_at(t0, day);
     assert!(!init.active);
-    assert_eq!(init.status, "idle");
-    assert_eq!(init.phase, "focus");
-    assert_eq!(init.next_phase, "short_break");
+    assert_eq!(init.status, PomodoroStatus::Idle);
+    assert_eq!(init.phase, PomodoroPhase::Focus);
+    assert_eq!(init.next_phase, PomodoroPhase::ShortBreak);
     assert_eq!(init.cycle, 1);
     assert_eq!(init.total_cycles, 2);
     assert_eq!(init.remaining_ms, 0);
@@ -367,16 +373,16 @@ fn pomodoro_state_machine_cycles_pause_resume_and_reset() {
         .unwrap();
     assert!(started.should_broadcast);
     assert!(started.state.active);
-    assert_eq!(started.state.status, "running");
-    assert_eq!(started.state.phase, "focus");
-    assert_eq!(started.state.next_phase, "short_break");
+    assert_eq!(started.state.status, PomodoroStatus::Running);
+    assert_eq!(started.state.phase, PomodoroPhase::Focus);
+    assert_eq!(started.state.next_phase, PomodoroPhase::ShortBreak);
     assert_eq!(started.state.label.chars().count(), 40);
     assert_eq!(started.state.remaining_ms, 25 * 60_000);
 
     // 运行 10 秒后暂停，检查毫秒扣减并冻结剩余时间
     let t1 = t0 + Duration::from_secs(10);
     let paused = core.apply_action("pause", None, t1, day).unwrap();
-    assert_eq!(paused.state.status, "paused");
+    assert_eq!(paused.state.status, PomodoroStatus::Paused);
     assert_eq!(paused.state.remaining_ms, 25 * 60_000 - 10_000);
 
     // 暂停 30 秒后剩余时间必须保持冻结
@@ -387,16 +393,16 @@ fn pomodoro_state_machine_cycles_pause_resume_and_reset() {
     let resumed = core
         .apply_action("start", Some("深度写作"), t2, day)
         .unwrap();
-    assert_eq!(resumed.state.status, "running");
+    assert_eq!(resumed.state.status, PomodoroStatus::Running);
     assert_eq!(resumed.state.label, "深度写作");
     assert_eq!(resumed.state.remaining_ms, 25 * 60_000 - 10_000);
 
     // 推进到第 1 轮专注自然归零
     let t3 = t2 + Duration::from_millis(25 * 60_000 - 10_000);
     let done1 = core.complete_if_due(t3, day).unwrap();
-    assert_eq!(done1.state.status, "waiting");
-    assert_eq!(done1.state.phase, "focus");
-    assert_eq!(done1.state.next_phase, "short_break");
+    assert_eq!(done1.state.status, PomodoroStatus::Waiting);
+    assert_eq!(done1.state.phase, PomodoroPhase::Focus);
+    assert_eq!(done1.state.next_phase, PomodoroPhase::ShortBreak);
     assert_eq!(done1.state.remaining_ms, 0);
     assert_eq!(done1.state.alert_seq, 1);
     assert_eq!(done1.state.today_completed, 1);
@@ -406,16 +412,16 @@ fn pomodoro_state_machine_cycles_pause_resume_and_reset() {
 
     // 进入短休息（轮次保持 1/2）
     let sb = core.apply_action("next", None, t3, day).unwrap();
-    assert_eq!(sb.state.status, "running");
-    assert_eq!(sb.state.phase, "short_break");
-    assert_eq!(sb.state.next_phase, "focus");
+    assert_eq!(sb.state.status, PomodoroStatus::Running);
+    assert_eq!(sb.state.phase, PomodoroPhase::ShortBreak);
+    assert_eq!(sb.state.next_phase, PomodoroPhase::Focus);
     assert_eq!(sb.state.cycle, 1);
     assert_eq!(sb.state.total_ms, 5 * 60_000);
 
     // 短休息自然归零（不计入专注统计，但 alert_seq +1）
     let t4 = t3 + Duration::from_secs(5 * 60);
     let done_sb = core.complete_if_due(t4, day).unwrap();
-    assert_eq!(done_sb.state.status, "waiting");
+    assert_eq!(done_sb.state.status, PomodoroStatus::Waiting);
     assert_eq!(done_sb.state.alert_seq, 2);
     assert_eq!(done_sb.state.today_completed, 1);
     assert_eq!(done_sb.state.today_focus_minutes, 25);
@@ -424,9 +430,9 @@ fn pomodoro_state_machine_cycles_pause_resume_and_reset() {
 
     // waiting 时调用 start 等价于 next -> 进入第 2/2 轮专注，next_phase 变为 long_break
     let focus2 = core.apply_action("start", None, t4, day).unwrap();
-    assert_eq!(focus2.state.phase, "focus");
+    assert_eq!(focus2.state.phase, PomodoroPhase::Focus);
     assert_eq!(focus2.state.cycle, 2);
-    assert_eq!(focus2.state.next_phase, "long_break");
+    assert_eq!(focus2.state.next_phase, PomodoroPhase::LongBreak);
 
     // 第 2 轮专注自然完成
     let t5 = t4 + Duration::from_secs(25 * 60);
@@ -434,11 +440,11 @@ fn pomodoro_state_machine_cycles_pause_resume_and_reset() {
     assert_eq!(done2.state.alert_seq, 3);
     assert_eq!(done2.state.today_completed, 2);
     assert_eq!(done2.state.today_focus_minutes, 50);
-    assert_eq!(done2.state.next_phase, "long_break");
+    assert_eq!(done2.state.next_phase, PomodoroPhase::LongBreak);
 
     // 进入长休息（轮次保持 2/2）
     let lb = core.apply_action("next", None, t5, day).unwrap();
-    assert_eq!(lb.state.phase, "long_break");
+    assert_eq!(lb.state.phase, PomodoroPhase::LongBreak);
     assert_eq!(lb.state.cycle, 2);
     assert_eq!(lb.state.total_ms, 15 * 60_000);
 
@@ -446,14 +452,14 @@ fn pomodoro_state_machine_cycles_pause_resume_and_reset() {
     let t6 = t5 + Duration::from_secs(15 * 60);
     let _ = core.complete_if_due(t6, day).unwrap();
     let focus3 = core.apply_action("next", None, t6, day).unwrap();
-    assert_eq!(focus3.state.phase, "focus");
+    assert_eq!(focus3.state.phase, PomodoroPhase::Focus);
     assert_eq!(focus3.state.cycle, 1);
-    assert_eq!(focus3.state.next_phase, "short_break");
+    assert_eq!(focus3.state.next_phase, PomodoroPhase::ShortBreak);
 
     // reset 恢复 idle，清空 label，但保留今日统计与 alert_seq
     let reset = core.apply_action("reset", None, t6, day).unwrap();
     assert!(!reset.state.active);
-    assert_eq!(reset.state.status, "idle");
+    assert_eq!(reset.state.status, PomodoroStatus::Idle);
     assert_eq!(reset.state.remaining_ms, 0);
     assert_eq!(reset.state.label, "");
     assert_eq!(reset.state.today_completed, 2);
@@ -463,7 +469,7 @@ fn pomodoro_state_machine_cycles_pause_resume_and_reset() {
 
 #[test]
 fn pomodoro_skip_and_reset_never_increment_stats_or_alert_seq() {
-    use crate::pomodoro::{PomodoroCore, PomodoroStats};
+    use crate::pomodoro::{PomodoroCore, PomodoroPhase, PomodoroStats, PomodoroStatus};
     use std::time::Instant;
 
     let day = "2026-12-23";
@@ -473,15 +479,15 @@ fn pomodoro_skip_and_reset_never_increment_stats_or_alert_seq() {
     // idle 下 skip 无操作
     let idle_skip = core.apply_action("skip", None, t0, day).unwrap();
     assert!(!idle_skip.should_broadcast);
-    assert_eq!(idle_skip.state.status, "idle");
+    assert_eq!(idle_skip.state.status, PomodoroStatus::Idle);
 
     // 启动专注后直接 skip -> 进入短休息，不计统计、alert_seq 不变
     core.apply_action("start", Some("测试跳过"), t0, day)
         .unwrap();
     let skipped = core.apply_action("skip", None, t0, day).unwrap();
     assert!(skipped.should_broadcast);
-    assert_eq!(skipped.state.status, "running");
-    assert_eq!(skipped.state.phase, "short_break");
+    assert_eq!(skipped.state.status, PomodoroStatus::Running);
+    assert_eq!(skipped.state.phase, PomodoroPhase::ShortBreak);
     assert_eq!(skipped.state.cycle, 1);
     assert_eq!(skipped.state.today_completed, 0);
     assert_eq!(skipped.state.today_focus_minutes, 0);
@@ -489,14 +495,14 @@ fn pomodoro_skip_and_reset_never_increment_stats_or_alert_seq() {
 
     // 跳过短休息 -> 进入第 2 轮专注
     let skipped2 = core.apply_action("skip", None, t0, day).unwrap();
-    assert_eq!(skipped2.state.phase, "focus");
+    assert_eq!(skipped2.state.phase, PomodoroPhase::Focus);
     assert_eq!(skipped2.state.cycle, 2);
     assert_eq!(skipped2.state.today_completed, 0);
     assert_eq!(skipped2.state.alert_seq, 0);
 
     // reset 也不计入统计
     let reset = core.apply_action("reset", None, t0, day).unwrap();
-    assert_eq!(reset.state.status, "idle");
+    assert_eq!(reset.state.status, PomodoroStatus::Idle);
     assert_eq!(reset.state.today_completed, 0);
     assert_eq!(reset.state.alert_seq, 0);
 }
@@ -551,7 +557,7 @@ fn pomodoro_stats_rollover_across_days_and_atomic_persistence() {
 
 #[test]
 fn pomodoro_running_config_update_applies_on_next_phase() {
-    use crate::pomodoro::{PomodoroCore, PomodoroStats};
+    use crate::pomodoro::{PomodoroCore, PomodoroPhase, PomodoroStats, PomodoroStatus};
     use std::time::Instant;
 
     let day = "2026-12-23";
@@ -579,7 +585,7 @@ fn pomodoro_running_config_update_applies_on_next_phase() {
         cycles_before_long_break: 2,
     };
     let mid = core.update_config(updated_cfg.clone(), t1, day);
-    assert_eq!(mid.status, "running");
+    assert_eq!(mid.status, PomodoroStatus::Running);
     assert_eq!(mid.total_ms, 30 * 60_000);
     assert_eq!(mid.remaining_ms, 30 * 60_000 - 10_000);
     assert_eq!(mid.total_cycles, 3);
@@ -587,17 +593,17 @@ fn pomodoro_running_config_update_applies_on_next_phase() {
 
     // 进入下一阶段（短休息）时新配置生效
     let next_sb = core.apply_action("skip", None, t1, day).unwrap();
-    assert_eq!(next_sb.state.phase, "short_break");
+    assert_eq!(next_sb.state.phase, PomodoroPhase::ShortBreak);
     assert_eq!(next_sb.state.total_ms, 8 * 60_000);
     assert_eq!(next_sb.state.total_cycles, 2);
 
     // 再进入专注阶段时，新专注时长与轮数生效
     let next_focus = core.apply_action("skip", None, t1, day).unwrap();
-    assert_eq!(next_focus.state.phase, "focus");
+    assert_eq!(next_focus.state.phase, PomodoroPhase::Focus);
     assert_eq!(next_focus.state.total_ms, 45 * 60_000);
     assert_eq!(next_focus.state.cycle, 2);
     assert_eq!(next_focus.state.total_cycles, 2);
-    assert_eq!(next_focus.state.next_phase, "long_break");
+    assert_eq!(next_focus.state.next_phase, PomodoroPhase::LongBreak);
 }
 
 #[tokio::test]
@@ -664,7 +670,7 @@ async fn pomodoro_scheduler_runs_while_locked_and_persists_across_restart() {
     let restarted = d.state();
     let snap = restarted.pomodoro_snapshot();
     assert!(!snap.active);
-    assert_eq!(snap.status, "idle");
+    assert_eq!(snap.status, crate::pomodoro::PomodoroStatus::Idle);
     assert_eq!(snap.total_ms, 35 * 60_000);
     assert_eq!(snap.total_cycles, 3);
     assert_eq!(snap.today_completed, 1);

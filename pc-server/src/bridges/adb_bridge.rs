@@ -12,6 +12,9 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// 单次 ADB 命令超时时间（覆盖 adb daemon 冷启动耗时）
 const ADB_CMD_TIMEOUT: Duration = Duration::from_secs(12);
 
+/// 手机端副屏固定监听的本地回环转发端口（与 Android 壳 WebSocket 地址一致）
+const ANDROID_REVERSE_SPEC: &str = "tcp:8765";
+
 /// ADB 设备与端口转发状态快照
 #[derive(Debug, Clone, Serialize)]
 pub struct AdbStatus {
@@ -101,7 +104,7 @@ impl AdbBridge {
 
         let tcp_spec = format!("tcp:{}", self.port);
         match self
-            .run_adb(&["-s", &serial, "reverse", "tcp:8765", &tcp_spec])
+            .run_adb(&["-s", &serial, "reverse", ANDROID_REVERSE_SPEC, &tcp_spec])
             .await
         {
             Ok(_) => {

@@ -270,13 +270,9 @@ mod win32_impl {
     use std::path::Path;
     use std::sync::Arc;
     use tokio::sync::mpsc::UnboundedSender;
-    use windows::core::{w, PWSTR};
-    use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, WPARAM};
+    use windows::core::w;
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-    use windows::Win32::System::Threading::{
-        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_FORMAT,
-        PROCESS_QUERY_LIMITED_INFORMATION,
-    };
     use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DeregisterShellHookWindow, DispatchMessageW,
@@ -646,19 +642,7 @@ mod win32_impl {
     }
 
     unsafe fn query_process_name(pid: u32) -> Option<String> {
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-        let mut buf = [0u16; 512];
-        let mut len = buf.len() as u32;
-        let query_res = QueryFullProcessImageNameW(
-            handle,
-            PROCESS_NAME_FORMAT(0),
-            PWSTR(buf.as_mut_ptr()),
-            &mut len,
-        );
-        let _ = CloseHandle(handle);
-        query_res.ok()?;
-
-        let full_path = String::from_utf16_lossy(&buf[..len as usize]);
+        let full_path = crate::collectors::query_process_exe_path(pid)?;
         Path::new(&full_path)
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
