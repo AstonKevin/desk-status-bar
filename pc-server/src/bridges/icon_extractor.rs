@@ -41,15 +41,11 @@ mod win32_impl {
     use std::io::BufWriter;
     use std::mem::size_of;
     use std::path::Path;
-    use windows::core::{BOOL, PCWSTR, PWSTR};
-    use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM};
+    use windows::core::{BOOL, PCWSTR};
+    use windows::Win32::Foundation::{HWND, LPARAM};
     use windows::Win32::Graphics::Gdi::{
         CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, BITMAP, BITMAPINFO,
         BITMAPINFOHEADER, DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ,
-    };
-    use windows::Win32::System::Threading::{
-        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_FORMAT,
-        PROCESS_QUERY_LIMITED_INFORMATION,
     };
     use windows::Win32::UI::Shell::ExtractIconExW;
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -119,7 +115,7 @@ mod win32_impl {
             return BOOL(1);
         }
 
-        let Some(exe_path) = query_exe_path(pid) else {
+        let Some(exe_path) = crate::collectors::query_process_exe_path(pid) else {
             return BOOL(1);
         };
         let Some(process_name) = Path::new(&exe_path)
@@ -152,26 +148,6 @@ mod win32_impl {
         }
 
         BOOL(1)
-    }
-
-    unsafe fn query_exe_path(pid: u32) -> Option<String> {
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-        let mut buf = [0u16; 1024];
-        let mut len = buf.len() as u32;
-        let ok = QueryFullProcessImageNameW(
-            handle,
-            PROCESS_NAME_FORMAT(0),
-            PWSTR(buf.as_mut_ptr()),
-            &mut len,
-        )
-        .is_ok();
-        let _ = CloseHandle(handle);
-
-        if ok && len > 0 {
-            Some(String::from_utf16_lossy(&buf[..len as usize]))
-        } else {
-            None
-        }
     }
 
     struct IconGuard(HICON);
@@ -212,7 +188,7 @@ mod win32_impl {
             return Err("指定的 .exe 文件不存在".to_string());
         }
 
-        let wide_path: Vec<u16> = exe_path.encode_utf16().chain(std::iter::once(0)).collect();
+        let wide_path = crate::collectors::to_wide_null(exe_path);
         let mut large_icon = HICON::default();
 
         unsafe {

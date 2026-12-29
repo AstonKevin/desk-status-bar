@@ -116,18 +116,8 @@ pub enum WsMessage {
         trigger_island: bool,
     },
     LyricUpdate {
-        playing: bool,
-        instrumental: bool,
-        line: String,
-        line_start_ms: u64,
-        title: String,
-        artist: String,
-        duration_ms: u64,
-        line_total_ms: u64,
-        line_elapsed_ms: u64,
-        track_pos_ms: u64,
-        track_duration_ms: u64,
-        sync_seq: u64,
+        #[serde(flatten)]
+        lyric: LyricState,
     },
     /// 电脑锁屏/解锁电源联动事件（供蓝牙等免 ADB 副屏渐暗纯黑休眠与瞬时唤醒）
     ScreenPower {
@@ -301,9 +291,9 @@ impl AppState {
                 });
                 return Ok(());
             }
-            // 仅保存番茄钟配置且参数未变化时，同样跳过重写磁盘以免覆盖 .bak 备份，并广播当前快照
+            // 仅保存番茄钟配置且参数未变化时，跳过重写磁盘以免覆盖 .bak 备份，也避免无谓唤醒调度器
             if matches!(kind, CommitKind::PomodoroConfig) && current.pomodoro == next.pomodoro {
-                let pomo = state.pomodoro.update_config(current.pomodoro.clone());
+                let pomo = state.pomodoro.snapshot();
                 state.broadcast(&WsMessage::PomodoroUpdate { pomodoro: pomo });
                 return Ok(());
             }
@@ -519,20 +509,7 @@ impl AppState {
         } else {
             None
         };
-        let msg = WsMessage::LyricUpdate {
-            playing: next.playing,
-            instrumental: next.instrumental,
-            line: next.line,
-            line_start_ms: next.line_start_ms,
-            title: next.title,
-            artist: next.artist,
-            duration_ms: next.duration_ms,
-            line_total_ms: next.line_total_ms,
-            line_elapsed_ms: next.line_elapsed_ms,
-            track_pos_ms: next.track_pos_ms,
-            track_duration_ms: next.track_duration_ms,
-            sync_seq: next.sync_seq,
-        };
+        let msg = WsMessage::LyricUpdate { lyric: next };
         self.broadcast(&msg);
     }
 

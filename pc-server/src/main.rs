@@ -344,6 +344,26 @@ async fn handle_ws_socket(mut socket: WebSocket, state: Arc<AppState>, params: W
     }
 }
 
+fn api_ok(status: StatusCode, message: impl Into<String>) -> (StatusCode, Json<ApiOk>) {
+    (
+        status,
+        Json(ApiOk {
+            ok: true,
+            message: message.into(),
+        }),
+    )
+}
+
+fn api_err(status: StatusCode, message: impl Into<String>) -> (StatusCode, Json<ApiOk>) {
+    (
+        status,
+        Json(ApiOk {
+            ok: false,
+            message: message.into(),
+        }),
+    )
+}
+
 /// 外部/AI Webhook 通知接口：POST /api/notify
 async fn notify_handler(
     State(state): State<Arc<AppState>>,
@@ -356,20 +376,11 @@ async fn notify_handler(
         .set_webhook_badge(&req.app_id, unread, trigger_island)
         .await
     {
-        Ok(()) => (
+        Ok(()) => api_ok(
             StatusCode::OK,
-            Json(ApiOk {
-                ok: true,
-                message: format!("已推送 {}（unread={unread}）", req.app_id),
-            }),
+            format!("已推送 {}（unread={unread}）", req.app_id),
         ),
-        Err(err) => (
-            StatusCode::NOT_FOUND,
-            Json(ApiOk {
-                ok: false,
-                message: err,
-            }),
-        ),
+        Err(err) => api_err(StatusCode::NOT_FOUND, err),
     }
 }
 
@@ -419,20 +430,8 @@ async fn delete_app_handler(
     State(state): State<Arc<AppState>>,
 ) -> impl IntoResponse {
     match state.delete_app(&id).await {
-        Ok(()) => (
-            StatusCode::OK,
-            Json(ApiOk {
-                ok: true,
-                message: format!("已删除 {id}"),
-            }),
-        ),
-        Err(err) => (
-            StatusCode::NOT_FOUND,
-            Json(ApiOk {
-                ok: false,
-                message: err,
-            }),
-        ),
+        Ok(()) => api_ok(StatusCode::OK, format!("已删除 {id}")),
+        Err(err) => api_err(StatusCode::NOT_FOUND, err),
     }
 }
 
@@ -442,20 +441,8 @@ async fn test_app_notify_handler(
     State(state): State<Arc<AppState>>,
 ) -> impl IntoResponse {
     match state.set_app_badge(&id, true, true).await {
-        Ok(()) => (
-            StatusCode::OK,
-            Json(ApiOk {
-                ok: true,
-                message: format!("已发送 {id} 模拟提醒"),
-            }),
-        ),
-        Err(err) => (
-            StatusCode::NOT_FOUND,
-            Json(ApiOk {
-                ok: false,
-                message: err,
-            }),
-        ),
+        Ok(()) => api_ok(StatusCode::OK, format!("已发送 {id} 模拟提醒")),
+        Err(err) => api_err(StatusCode::NOT_FOUND, err),
     }
 }
 
@@ -465,14 +452,14 @@ async fn clear_app_notify_handler(
     State(state): State<Arc<AppState>>,
 ) -> impl IntoResponse {
     let cleared = state.clear_app_badge_if_unread(&id).await;
-    Json(ApiOk {
-        ok: true,
-        message: if cleared {
+    api_ok(
+        StatusCode::OK,
+        if cleared {
             format!("已熄灭 {id}")
         } else {
             format!("{id} 当前无未读状态")
         },
-    })
+    )
 }
 
 /// 扫描当前电脑可见运行窗口与浏览器 PWA
@@ -519,20 +506,8 @@ async fn adb_reconnect_handler(State(state): State<Arc<AppState>>) -> impl IntoR
 async fn launch_app_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     let component = state.config.read().await.android_component.clone();
     match state.adb.launch_app(&component).await {
-        Ok(()) => (
-            StatusCode::OK,
-            Json(ApiOk {
-                ok: true,
-                message: "已拉起手机副屏".to_string(),
-            }),
-        ),
-        Err(err) => (
-            StatusCode::BAD_REQUEST,
-            Json(ApiOk {
-                ok: false,
-                message: err,
-            }),
-        ),
+        Ok(()) => api_ok(StatusCode::OK, "已拉起手机副屏"),
+        Err(err) => api_err(StatusCode::BAD_REQUEST, err),
     }
 }
 
@@ -552,13 +527,7 @@ async fn set_screen(state: &AppState, awake: bool) -> (StatusCode, Json<ApiOk>) 
         > 0;
     let adb = state.adb.status().await;
     if !adb.connected && !online {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(ApiOk {
-                ok: false,
-                message: "请先连接副屏".into(),
-            }),
-        );
+        return api_err(StatusCode::BAD_REQUEST, "请先连接副屏");
     }
     if online {
         state.broadcast_screen_power(awake);
@@ -580,44 +549,23 @@ async fn set_screen(state: &AppState, awake: bool) -> (StatusCode, Json<ApiOk>) 
         (false, false) => "已暂停副屏动画并显示黑屏",
     };
     if !online && !hardware {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(ApiOk {
-                ok: false,
-                message: "USB 指令失败，请重新连接设备".into(),
-            }),
-        );
+        return api_err(StatusCode::BAD_REQUEST, "USB 指令失败，请重新连接设备");
     }
-    (
-        StatusCode::OK,
-        Json(ApiOk {
-            ok: true,
-            message: message.into(),
-        }),
-    )
+    api_ok(StatusCode::OK, message)
 }
 
 /// 切换 Windows 开机自启注册表开关
 async fn autostart_handler(Json(req): Json<AutostartRequest>) -> impl IntoResponse {
     match tray::set_autostart_enabled(req.enabled) {
-        Ok(()) => (
+        Ok(()) => api_ok(
             StatusCode::OK,
-            Json(ApiOk {
-                ok: true,
-                message: if req.enabled {
-                    "已开启开机自启".to_string()
-                } else {
-                    "已关闭开机自启".to_string()
-                },
-            }),
+            if req.enabled {
+                "已开启开机自启"
+            } else {
+                "已关闭开机自启"
+            },
         ),
-        Err(err) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ApiOk {
-                ok: false,
-                message: err,
-            }),
-        ),
+        Err(err) => api_err(StatusCode::INTERNAL_SERVER_ERROR, err),
     }
 }
 
@@ -684,27 +632,17 @@ async fn pomodoro_config_handler(
                 "pomodoro": pomodoro,
             })),
         ),
-        Err(PomodoroConfigError::Invalid(err)) => (
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({
-                "ok": false,
-                "message": err,
-            })),
-        ),
-        Err(PomodoroConfigError::ReadOnly(err)) => (
-            StatusCode::CONFLICT,
-            Json(serde_json::json!({
-                "ok": false,
-                "message": err,
-            })),
-        ),
-        Err(PomodoroConfigError::SaveFailed(err)) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({
-                "ok": false,
-                "message": err,
-            })),
-        ),
+        Err(err) => {
+            let (status, msg) = match err {
+                PomodoroConfigError::Invalid(m) => (StatusCode::BAD_REQUEST, m),
+                PomodoroConfigError::ReadOnly(m) => (StatusCode::CONFLICT, m),
+                PomodoroConfigError::SaveFailed(m) => (StatusCode::INTERNAL_SERVER_ERROR, m),
+            };
+            (
+                status,
+                Json(serde_json::json!({ "ok": false, "message": msg })),
+            )
+        }
     }
 }
 
@@ -896,12 +834,14 @@ async fn serve_icon_handler(
     }
 
     let embed_key = format!("icons/{file}");
-    serve_embedded_display(&embed_key).unwrap_or_else(|| StatusCode::NOT_FOUND.into_response())
+    serve_embedded::<DisplayAssets>(&embed_key)
+        .unwrap_or_else(|| StatusCode::NOT_FOUND.into_response())
 }
 
 /// 托管内嵌 PC 管理台入口（/admin）
 async fn serve_admin_index() -> Response {
-    serve_embedded_admin("index.html").unwrap_or_else(|| StatusCode::NOT_FOUND.into_response())
+    serve_embedded::<AdminAssets>("index.html")
+        .unwrap_or_else(|| StatusCode::NOT_FOUND.into_response())
 }
 
 /// 托管内嵌 PC 管理台静态资源（/admin/*）
@@ -912,7 +852,7 @@ async fn serve_admin_asset(Path(file): Path<String>) -> Response {
     } else {
         target
     };
-    serve_embedded_admin(resolved).unwrap_or_else(|| StatusCode::NOT_FOUND.into_response())
+    serve_embedded::<AdminAssets>(resolved).unwrap_or_else(|| StatusCode::NOT_FOUND.into_response())
 }
 
 /// 托管内嵌副屏前端静态资源
@@ -924,12 +864,12 @@ async fn serve_display_asset(uri: Uri) -> Response {
         raw_path
     };
 
-    if let Some(resp) = serve_embedded_display(target) {
+    if let Some(resp) = serve_embedded::<DisplayAssets>(target) {
         return resp;
     }
 
     if !target.contains('.') {
-        if let Some(resp) = serve_embedded_display("index.html") {
+        if let Some(resp) = serve_embedded::<DisplayAssets>("index.html") {
             return resp;
         }
     }
@@ -937,19 +877,8 @@ async fn serve_display_asset(uri: Uri) -> Response {
     StatusCode::NOT_FOUND.into_response()
 }
 
-fn serve_embedded_display(path: &str) -> Option<Response> {
-    let asset = DisplayAssets::get(path)?;
-    Some(
-        (
-            [(header::CONTENT_TYPE, guess_mime(path))],
-            asset.data.into_owned(),
-        )
-            .into_response(),
-    )
-}
-
-fn serve_embedded_admin(path: &str) -> Option<Response> {
-    let asset = AdminAssets::get(path)?;
+fn serve_embedded<A: RustEmbed>(path: &str) -> Option<Response> {
+    let asset = A::get(path)?;
     Some(
         (
             [(header::CONTENT_TYPE, guess_mime(path))],

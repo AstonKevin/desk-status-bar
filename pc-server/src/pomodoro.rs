@@ -17,7 +17,8 @@ const STATS_FILE_NAME: &str = "pomodoro_stats.json";
 const STATS_TMP_FILE_NAME: &str = "pomodoro_stats.json.tmp";
 
 /// 番茄钟阶段枚举
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum PomodoroPhase {
     Focus,
     ShortBreak,
@@ -25,14 +26,6 @@ pub enum PomodoroPhase {
 }
 
 impl PomodoroPhase {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Focus => "focus",
-            Self::ShortBreak => "short_break",
-            Self::LongBreak => "long_break",
-        }
-    }
-
     fn duration_ms(self, cfg: &PomodoroConfig) -> u64 {
         let minutes = match self {
             Self::Focus => cfg.focus_minutes,
@@ -41,6 +34,16 @@ impl PomodoroPhase {
         };
         u64::from(minutes) * 60_000
     }
+}
+
+/// 对外暴露的番茄钟运行状态枚举（与前端/管理台 snake_case 协议严格一致）
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PomodoroStatus {
+    Idle,
+    Running,
+    Paused,
+    Waiting,
 }
 
 /// 番茄钟内部运行状态
@@ -53,12 +56,12 @@ enum PomodoroRunState {
 }
 
 impl PomodoroRunState {
-    fn as_str(self) -> &'static str {
+    fn status(self) -> PomodoroStatus {
         match self {
-            Self::Idle => "idle",
-            Self::Running { .. } => "running",
-            Self::Paused { .. } => "paused",
-            Self::Waiting => "waiting",
+            Self::Idle => PomodoroStatus::Idle,
+            Self::Running { .. } => PomodoroStatus::Running,
+            Self::Paused { .. } => PomodoroStatus::Paused,
+            Self::Waiting => PomodoroStatus::Waiting,
         }
     }
 }
@@ -94,9 +97,9 @@ impl PomodoroStats {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PomodoroState {
     pub active: bool,
-    pub status: String,
-    pub phase: String,
-    pub next_phase: String,
+    pub status: PomodoroStatus,
+    pub phase: PomodoroPhase,
+    pub next_phase: PomodoroPhase,
     pub cycle: u32,
     pub total_cycles: u32,
     pub remaining_ms: u64,
@@ -179,12 +182,11 @@ impl PomodoroCore {
             PomodoroRunState::Paused { remaining_ms } => remaining_ms,
             PomodoroRunState::Idle | PomodoroRunState::Waiting => 0,
         };
-        let status = self.run_state.as_str();
         PomodoroState {
             active: !matches!(self.run_state, PomodoroRunState::Idle),
-            status: status.to_string(),
-            phase: self.phase.as_str().to_string(),
-            next_phase: self.next_phase().as_str().to_string(),
+            status: self.run_state.status(),
+            phase: self.phase,
+            next_phase: self.next_phase(),
             cycle: self.cycle,
             total_cycles: self.total_cycles,
             remaining_ms,
@@ -267,14 +269,16 @@ impl PomodoroCore {
         now: Instant,
         today: &str,
     ) -> Result<ActionOutcome, String> {
+        let mut should_broadcast = false;
+        let mut completion = None;
+
         match action.trim() {
             "start" => {
-                let mut changed = false;
                 if let Some(raw) = label {
                     let clean = sanitize_label(raw);
                     if self.label != clean {
                         self.label = clean;
-                        changed = true;
+                        should_broadcast = true;
                     }
                 }
                 match self.run_state {
@@ -286,103 +290,54 @@ impl PomodoroCore {
                         self.run_state = PomodoroRunState::Running {
                             deadline: now + Duration::from_millis(self.total_ms),
                         };
-                        changed = true;
+                        should_broadcast = true;
                     }
                     PomodoroRunState::Paused { remaining_ms } => {
                         self.run_state = PomodoroRunState::Running {
                             deadline: now + Duration::from_millis(remaining_ms),
                         };
-                        changed = true;
+                        should_broadcast = true;
                     }
                     PomodoroRunState::Waiting => {
                         self.advance_to_next_phase(now);
-                        changed = true;
+                        should_broadcast = true;
                     }
                     PomodoroRunState::Running { .. } => {}
                 }
-                Ok(ActionOutcome {
-                    state: self.snapshot_at(now, today),
-                    should_broadcast: changed,
-                    completion: None,
-                })
             }
             "pause" => {
                 if let PomodoroRunState::Running { deadline } = self.run_state {
                     if now >= deadline {
-                        let completion = self.complete_if_due(now, today);
-                        let state = completion
-                            .as_ref()
-                            .map(|c| c.state.clone())
-                            .unwrap_or_else(|| self.snapshot_at(now, today));
-                        return Ok(ActionOutcome {
-                            state,
-                            should_broadcast: true,
-                            completion,
-                        });
+                        completion = self.complete_if_due(now, today);
+                    } else {
+                        let rem = deadline.saturating_duration_since(now).as_millis().max(1) as u64;
+                        self.run_state = PomodoroRunState::Paused { remaining_ms: rem };
                     }
-                    let rem = deadline.saturating_duration_since(now).as_millis().max(1) as u64;
-                    self.run_state = PomodoroRunState::Paused { remaining_ms: rem };
-                    return Ok(ActionOutcome {
-                        state: self.snapshot_at(now, today),
-                        should_broadcast: true,
-                        completion: None,
-                    });
+                    should_broadcast = true;
                 }
-                Ok(ActionOutcome {
-                    state: self.snapshot_at(now, today),
-                    should_broadcast: false,
-                    completion: None,
-                })
             }
             "resume" => {
                 if let PomodoroRunState::Paused { remaining_ms } = self.run_state {
                     self.run_state = PomodoroRunState::Running {
                         deadline: now + Duration::from_millis(remaining_ms),
                     };
-                    return Ok(ActionOutcome {
-                        state: self.snapshot_at(now, today),
-                        should_broadcast: true,
-                        completion: None,
-                    });
+                    should_broadcast = true;
                 }
-                Ok(ActionOutcome {
-                    state: self.snapshot_at(now, today),
-                    should_broadcast: false,
-                    completion: None,
-                })
             }
             "next" => {
                 if matches!(self.run_state, PomodoroRunState::Waiting) {
                     self.advance_to_next_phase(now);
-                    return Ok(ActionOutcome {
-                        state: self.snapshot_at(now, today),
-                        should_broadcast: true,
-                        completion: None,
-                    });
+                    should_broadcast = true;
                 }
-                Ok(ActionOutcome {
-                    state: self.snapshot_at(now, today),
-                    should_broadcast: false,
-                    completion: None,
-                })
             }
             "skip" => {
                 if !matches!(self.run_state, PomodoroRunState::Idle) {
                     self.advance_to_next_phase(now);
-                    return Ok(ActionOutcome {
-                        state: self.snapshot_at(now, today),
-                        should_broadcast: true,
-                        completion: None,
-                    });
+                    should_broadcast = true;
                 }
-                Ok(ActionOutcome {
-                    state: self.snapshot_at(now, today),
-                    should_broadcast: false,
-                    completion: None,
-                })
             }
             "reset" => {
-                let was_dirty =
+                should_broadcast =
                     !matches!(self.run_state, PomodoroRunState::Idle) || !self.label.is_empty();
                 self.run_state = PomodoroRunState::Idle;
                 self.phase = PomodoroPhase::Focus;
@@ -390,22 +345,23 @@ impl PomodoroCore {
                 self.total_cycles = self.config.cycles_before_long_break;
                 self.total_ms = PomodoroPhase::Focus.duration_ms(&self.config);
                 self.label.clear();
-                Ok(ActionOutcome {
-                    state: self.snapshot_at(now, today),
-                    should_broadcast: was_dirty,
-                    completion: None,
-                })
             }
             "set_label" => {
                 self.label = label.map(sanitize_label).unwrap_or_default();
-                Ok(ActionOutcome {
-                    state: self.snapshot_at(now, today),
-                    should_broadcast: true,
-                    completion: None,
-                })
+                should_broadcast = true;
             }
-            other => Err(format!("不支持的番茄钟操作: {other}")),
+            other => return Err(format!("不支持的番茄钟操作: {other}")),
         }
+
+        let state = completion
+            .as_ref()
+            .map(|c| c.state.clone())
+            .unwrap_or_else(|| self.snapshot_at(now, today));
+        Ok(ActionOutcome {
+            state,
+            should_broadcast,
+            completion,
+        })
     }
 
     /// 推进到下一阶段并立即开始倒计时（下阶段生效最新配置）
@@ -513,12 +469,10 @@ impl PomodoroManager {
     }
 
     /// 将今日统计原子落盘到 data/pomodoro_stats.json（串行加锁防止乱序覆盖）
-    pub fn persist_completion_stats(&self, completion: &PhaseCompletion) {
-        if let Some(ref stats) = completion.stats_to_persist {
-            let _guard = self.stats_io_lock.lock().expect("番茄钟统计写入锁异常");
-            if let Err(err) = save_stats(&self.data_dir, stats) {
-                eprintln!("[pomodoro] 写入今日统计失败: {err}");
-            }
+    pub fn persist_stats(&self, stats: &PomodoroStats) {
+        let _guard = self.stats_io_lock.lock().expect("番茄钟统计写入锁异常");
+        if let Err(err) = save_stats(&self.data_dir, stats) {
+            eprintln!("[pomodoro] 写入今日统计失败: {err}");
         }
     }
 
@@ -569,13 +523,12 @@ pub fn start_scheduler(state: Arc<AppState>) {
 
 /// 处理自然倒计时归零：立即广播状态、后台落盘统计并触发 PC 端气泡与柔和提示音
 pub async fn handle_phase_completed(state: &Arc<AppState>, done: PhaseCompletion) {
-    state.broadcast_pomodoro_update(done.state.clone());
+    state.broadcast_pomodoro_update(done.state);
 
-    if done.stats_to_persist.is_some() {
+    if let Some(stats) = done.stats_to_persist {
         let st = state.clone();
-        let done_for_io = done.clone();
         let _ = tokio::task::spawn_blocking(move || {
-            st.pomodoro.persist_completion_stats(&done_for_io);
+            st.pomodoro.persist_stats(&stats);
         })
         .await;
     }
@@ -607,7 +560,7 @@ pub fn build_completion_notice(
             } else {
                 format!("「{}」", snap.label)
             };
-            let body = if snap.next_phase == "long_break" {
+            let body = if snap.next_phase == PomodoroPhase::LongBreak {
                 format!(
                     "{task_prefix}已完成第 {}/{} 轮专注，建议开始长休息（{} 分钟）。",
                     snap.cycle, snap.total_cycles, snap.config.long_break_minutes
