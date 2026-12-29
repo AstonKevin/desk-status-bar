@@ -14,7 +14,11 @@ const SPRING_EXPAND = { type: "spring", stiffness: 360, damping: 28, mass: 0.9 }
 const SPRING_COLLAPSE = { type: "spring", stiffness: 320, damping: 32, mass: 0.95 };
 const SPRING_BADGE = { type: "spring", stiffness: 420, damping: 30, mass: 0.8 };
 const ALERT_HOLD_MS = 3200;
+const POMODORO_ALERT_HOLD_MS = 4800;
+const POMODORO_ALERT_ID = "__pomodoro__";
 const WS_HEARTBEAT_TIMEOUT_MS = 45000;
+const POMO_ALERT_ICON =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='18' r='10' fill='%23f2a649'/%3E%3Cpath d='M16 8c0-3 2-4 4-4-1 2-1 3 0 4-2 0-3 0-4 2-1-2-2-2-4-2 1-1 1-2 0-4 2 0 4 1 4 4' fill='%235fd19a'/%3E%3Cpath d='M16 13v5l4 2' fill='none' stroke='%2318120c' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E";
 
 // 灵动岛几何尺寸（单位 rem，总画布恒为 50rem x 22.5rem，800x360 视口下 1rem = 16px）
 const ISLAND_IDLE_REM = { width: 17.5, height: 5.5, radius: 2.75 };
@@ -55,12 +59,20 @@ let isMounted = false;
 let isIslandExpanded = false;
 let alertHideTimerId = null;
 let activeAlertId = null;
+let activeAlertPayload = null;
 let alertUntil = 0;
 let islandAnims = [];
 
 let lastClockHh = "";
 let lastClockMm = "";
 let lastClockSs = "";
+let lastRealClockHm = "00:00";
+
+let pomodoroState = createIdlePomodoro();
+let pomodoroSyncedAt = 0;
+let lastHandledAlertSeq = 0;
+let pendingAlertSeq = 0;
+let pomoProgressAnim = null;
 
 let latestLyrics = null;
 let latestLyricsAt = 0;
@@ -131,10 +143,172 @@ function currentTrackPosMs() {
   return Math.min(trackDurationMs, trackBasePosMs + delta);
 }
 
+// ---------------- 番茄钟状态规范化、锚点倒计时与视觉联动 ----------------
+
+const POMO_STATUSES = ["idle", "running", "paused", "waiting"];
+const POMO_PHASES = ["focus", "short_break", "long_break"];
+
+function numOr(v, fb) {
+  return typeof v === "number" && Number.isFinite(v) ? v : fb;
+}
+
+function createIdlePomodoro() {
+  return {
+    active: false, status: "idle", phase: "focus", next_phase: "short_break",
+    cycle: 1, total_cycles: 4, remaining_ms: 0, total_ms: 1500000, label: "", alert_seq: 0,
+  };
+}
+
+function normalizePomodoro(raw) {
+  if (!raw || typeof raw !== "object") return createIdlePomodoro();
+  const st = POMO_STATUSES.includes(raw.status) ? raw.status : "idle";
+  const active = Boolean(raw.active) && st !== "idle";
+  const phase = POMO_PHASES.includes(raw.phase) ? raw.phase : "focus";
+  const next_phase = POMO_PHASES.includes(raw.next_phase) ? raw.next_phase : phase === "focus" ? "short_break" : "focus";
+  const total_cycles = Math.max(1, Math.round(numOr(raw.total_cycles, 4)));
+  const total_ms = Math.max(1000, numOr(raw.total_ms, 1500000));
+  return {
+    active,
+    status: active ? st : "idle",
+    phase,
+    next_phase,
+    cycle: Math.min(total_cycles, Math.max(1, Math.round(numOr(raw.cycle, 1)))),
+    total_cycles,
+    remaining_ms: !active || st === "waiting" ? 0 : Math.min(total_ms, Math.max(0, numOr(raw.remaining_ms, 0))),
+    total_ms,
+    label: typeof raw.label === "string" ? raw.label.trim() : "",
+    alert_seq: Math.max(0, Math.floor(numOr(raw.alert_seq, 0))),
+  };
+}
+
+function getLivePomodoroRemainingMs() {
+  const { active, status, remaining_ms } = pomodoroState;
+  if (!active || status === "idle" || status === "waiting") return 0;
+  if (status === "paused") return Math.max(0, remaining_ms);
+  return Math.max(0, remaining_ms - (pomodoroSyncedAt > 0 ? Math.max(0, performance.now() - pomodoroSyncedAt) : 0));
+}
+
+function shouldSuppressAppAlert() {
+  return pomodoroState.active && pomodoroState.phase === "focus" && pomodoroState.status !== "waiting";
+}
+
+function formatPomodoroBadgeText(p) {
+  if (!p.active) return "";
+  const c = `${p.cycle}/${p.total_cycles}`;
+  const lbl = p.phase === "focus" ? `专注 ${c}` : p.phase === "short_break" ? `短休息 · ${c}` : "长休息";
+  if (p.status === "waiting") return p.phase === "focus" ? "专注完成 · 等待休息" : "休息结束 · 等待专注";
+  if (p.status === "paused") return `已暂停 · ${lbl}`;
+  return p.phase === "focus" && p.label ? `${lbl} · ${p.label}` : lbl;
+}
+
+function buildPomodoroAlertPayload(p) {
+  const f = p.phase === "focus";
+  return {
+    id: POMODORO_ALERT_ID,
+    name: f ? "专注完成" : "休息结束",
+    subtitle: `${f ? (p.next_phase === "long_break" ? "进入长休息" : "休息一下") : "准备开始下一轮专注"} · 等待PC端确认`,
+    icon_url: POMO_ALERT_ICON,
+    color: f ? "#F2B45A" : "#68D8B5",
+  };
+}
+
+function stopPomodoroProgressAnim() {
+  pomoProgressAnim?.cancel();
+  pomoProgressAnim = null;
+}
+
+function syncPomodoroProgressAnim() {
+  stopPomodoroProgressAnim();
+  if (!dom.pomoFill) return;
+  if (!pomodoroState.active || !screenAwake) {
+    dom.pomoFill.style.transform = "scaleX(0)";
+    return;
+  }
+  const total = Math.max(1000, pomodoroState.total_ms || 1000);
+  const remain = getLivePomodoroRemainingMs();
+  const ratio = pomodoroState.status === "waiting" ? 1 : Math.max(0, Math.min(1, (total - remain) / total));
+  const start = `scaleX(${ratio.toFixed(4)})`;
+  dom.pomoFill.style.transform = pomodoroState.status === "waiting" || ratio >= 0.998 ? "scaleX(1)" : start;
+  if (pomodoroState.status === "running" && !reduceMotion.matches && remain > 80 && ratio < 0.998) {
+    pomoProgressAnim = dom.pomoFill.animate(
+      [{ transform: start }, { transform: "scaleX(1)" }],
+      { duration: remain, easing: "linear", fill: "forwards" }
+    );
+  }
+}
+
+function renderPomodoroChrome() {
+  if (!dom.screen) return;
+  const { active, phase, status } = pomodoroState;
+  const ds = dom.screen.dataset;
+  ds.pomodoro = active ? "true" : "false";
+  ds.pomoPhase = phase;
+  ds.pomoStatus = status;
+  if (!active) ds.pomoHours = "false";
+  dom.pomoHud?.setAttribute("aria-hidden", active ? "false" : "true");
+  if (dom.pomoText) {
+    const txt = formatPomodoroBadgeText(pomodoroState);
+    if (dom.pomoText.textContent !== txt) dom.pomoText.textContent = txt;
+  }
+  syncPomodoroProgressAnim();
+}
+
+function flushPendingPomodoroAlert() {
+  if (!screenAwake || pomodoroState.status !== "waiting" || pendingAlertSeq <= lastHandledAlertSeq) return;
+  lastHandledAlertSeq = Math.max(lastHandledAlertSeq, pendingAlertSeq, pomodoroState.alert_seq);
+  pendingAlertSeq = 0;
+  showAlertBanner(buildPomodoroAlertPayload(pomodoroState), POMODORO_ALERT_HOLD_MS);
+}
+
+function syncAlertSeqCursor(next, fromInit) {
+  if (fromInit && next.alert_seq < lastHandledAlertSeq) {
+    lastHandledAlertSeq = next.status === "waiting" ? Math.max(0, next.alert_seq - 1) : next.alert_seq;
+    pendingAlertSeq = 0;
+  }
+  if (next.status !== "waiting") {
+    lastHandledAlertSeq = Math.max(lastHandledAlertSeq, next.alert_seq);
+    pendingAlertSeq = 0;
+  }
+}
+
+function rescheduleClockTick(force = false) {
+  if (!screenAwake) return;
+  window.clearTimeout(clockTimer);
+  clockTimer = null;
+  tickClock(force);
+}
+
+function applyPomodoroState(raw, options = {}) {
+  const next = normalizePomodoro(raw);
+  pomodoroState = next;
+  pomodoroSyncedAt = performance.now();
+
+  if (!options.preview) {
+    syncAlertSeqCursor(next, Boolean(options.fromInit));
+    if (next.status !== "waiting") {
+      if (activeAlertId === POMODORO_ALERT_ID) dismissAlert();
+    } else if (next.alert_seq > lastHandledAlertSeq) {
+      if (screenAwake) {
+        lastHandledAlertSeq = next.alert_seq;
+        pendingAlertSeq = 0;
+        showAlertBanner(buildPomodoroAlertPayload(next), POMODORO_ALERT_HOLD_MS);
+      } else {
+        pendingAlertSeq = next.alert_seq;
+      }
+    }
+  }
+
+  if (shouldSuppressAppAlert() && activeAlertId && activeAlertId !== POMODORO_ALERT_ID) dismissAlert();
+  renderPomodoroChrome();
+  if (screenAwake) rescheduleClockTick(true);
+  else applyClockToDom(true);
+}
+
 // ---------------- 主题挂载与电影级交叉幕暗切换 ----------------
 
 function queryThemeDom() {
   const screen = themeStageEl.querySelector(".screen");
+  const alertSubtitle = themeStageEl.querySelector("[data-alert-subtitle]");
   dom = {
     screen,
     islandPill: themeStageEl.querySelector("#island-pill"),
@@ -144,8 +318,12 @@ function queryThemeDom() {
     alertBox: themeStageEl.querySelector("[data-alert-box]"),
     alertIcon: themeStageEl.querySelector("[data-alert-icon]"),
     alertTitle: themeStageEl.querySelector("[data-alert-title]"),
-    alertSubtitle: themeStageEl.querySelector("[data-alert-subtitle]"),
+    alertSubtitle,
+    defaultAlertSubtitle: alertSubtitle?.textContent?.trim() || "新提醒 · 等待查看",
     alertTime: themeStageEl.querySelector("[data-alert-time]"),
+    pomoHud: themeStageEl.querySelector("[data-pomo-hud]"),
+    pomoFill: themeStageEl.querySelector("[data-pomo-fill]"),
+    pomoText: themeStageEl.querySelector("[data-pomo-text]"),
     lyricStage: themeStageEl.querySelector("[data-lyric-stage]"),
     lyricWrap: themeStageEl.querySelector("[data-lyric-wrap]"),
     lyricLine: themeStageEl.querySelector("[data-lyric-line]"),
@@ -211,6 +389,7 @@ function clearAllDockExtinguish() {
 function cleanupCurrentThemeResources() {
   stopLyricMotion();
   stopProgressAnimations();
+  stopPomodoroProgressAnim();
   stopIslandAnimations();
   if (alertHideTimerId !== null) {
     window.clearTimeout(alertHideTimerId);
@@ -279,14 +458,19 @@ function mountThemeImmediately(themeId) {
     syncLangeClockHands(themeStageEl);
   }
 
-  // 强制同步当前时钟、未读图标与实时歌词进度
+  // 强制同步当前番茄钟状态、时钟、未读图标与实时歌词进度
+  renderPomodoroChrome();
   applyClockToDom(true);
   renderDockApps(Array.from(appsMap.values()));
   updateLyrics(buildLiveLyricsFromCache(), true);
   isMounted = true;
   const remaining = alertUntil - performance.now();
-  if (remaining > 0 && appsMap.get(activeAlertId)?.unread) {
-    triggerNotificationAlert(appsMap.get(activeAlertId), remaining);
+  if (remaining > 0) {
+    if (activeAlertId === POMODORO_ALERT_ID && activeAlertPayload) {
+      showAlertBanner(activeAlertPayload, remaining);
+    } else if (activeAlertId && appsMap.get(activeAlertId)?.unread && !shouldSuppressAppAlert()) {
+      triggerNotificationAlert(appsMap.get(activeAlertId), remaining);
+    }
   }
 }
 
@@ -320,10 +504,33 @@ function switchThemeGracefully(nextThemeId) {
 
 function applyClockToDom(force = false) {
   const now = new Date();
-  const hh = String(now.getHours()).padStart(2, "0");
-  const mm = String(now.getMinutes()).padStart(2, "0");
-  const ss = String(now.getSeconds()).padStart(2, "0");
-  const hm = `${hh}:${mm}`;
+  const realHh = String(now.getHours()).padStart(2, "0");
+  const realMm = String(now.getMinutes()).padStart(2, "0");
+  const realSs = String(now.getSeconds()).padStart(2, "0");
+  const hm = `${realHh}:${realMm}`;
+  lastRealClockHm = hm;
+
+  let hh = realHh;
+  let mm = realMm;
+  let ss = realSs;
+
+  if (pomodoroState.active) {
+    const liveMs = getLivePomodoroRemainingMs();
+    const secLeft = pomodoroState.status === "waiting" ? 0 : Math.ceil(liveMs / 1000);
+    const hasHours = secLeft >= 3600;
+    if (dom.screen) dom.screen.dataset.pomoHours = hasHours ? "true" : "false";
+    if (hasHours) {
+      hh = String(Math.floor(secLeft / 3600)).padStart(2, "0");
+      mm = String(Math.floor((secLeft % 3600) / 60)).padStart(2, "0");
+      ss = String(secLeft % 60).padStart(2, "0");
+    } else {
+      hh = String(Math.floor(secLeft / 60)).padStart(2, "0");
+      mm = String(secLeft % 60).padStart(2, "0");
+      ss = "00";
+    }
+  } else if (dom.screen && dom.screen.dataset.pomoHours === "true") {
+    dom.screen.dataset.pomoHours = "false";
+  }
 
   if (force || hh !== lastClockHh) {
     lastClockHh = hh;
@@ -365,10 +572,17 @@ function applyClockToDom(force = false) {
   syncDiscreteTrackIndicators();
 }
 
-function tickClock() {
-  applyClockToDom(false);
-  const now = new Date();
-  const nextDelay = Math.max(120, 1000 - now.getMilliseconds() + 8);
+function tickClock(force = false) {
+  applyClockToDom(force);
+  let nextDelay;
+  if (pomodoroState.active && pomodoroState.status === "running") {
+    const liveMs = getLivePomodoroRemainingMs();
+    const remMod = liveMs % 1000;
+    nextDelay = liveMs > 0 ? (remMod === 0 ? 1000 : remMod) + 12 : 1000;
+  } else {
+    const now = new Date();
+    nextDelay = Math.max(120, 1000 - now.getMilliseconds() + 8);
+  }
   clockTimer = window.setTimeout(tickClock, nextDelay);
 }
 
@@ -392,9 +606,10 @@ function syncIslandGeometryImmediately() {
   dom.islandPill.style.borderRadius = `${size.borderRadius}px`;
 }
 
-function triggerNotificationAlert(app, holdMs = ALERT_HOLD_MS) {
-  if (!app || !screenAwake) return;
-  activeAlertId = app.id;
+function showAlertBanner(payload, holdMs = ALERT_HOLD_MS) {
+  if (!payload || !screenAwake) return;
+  activeAlertId = payload.id;
+  activeAlertPayload = payload.id === POMODORO_ALERT_ID ? payload : null;
   alertUntil = performance.now() + holdMs;
 
   if (alertHideTimerId !== null) {
@@ -403,17 +618,19 @@ function triggerNotificationAlert(app, holdMs = ALERT_HOLD_MS) {
   }
 
   if (dom.alertIcon) {
-    dom.alertIcon.src = app.icon_url;
-    dom.alertIcon.alt = app.name;
+    dom.alertIcon.src = payload.icon_url;
+    dom.alertIcon.alt = payload.name;
   }
-  if (dom.alertTitle) dom.alertTitle.textContent = app.name;
-  if (dom.alertTime) dom.alertTime.textContent = `${lastClockHh || "00"}:${lastClockMm || "00"}`;
+  if (dom.alertTitle) dom.alertTitle.textContent = payload.name;
+  if (dom.alertSubtitle) {
+    dom.alertSubtitle.textContent = payload.subtitle || dom.defaultAlertSubtitle || "新提醒 · 等待查看";
+  }
+  if (dom.alertTime) dom.alertTime.textContent = lastRealClockHm || "00:00";
 
   // 经典灵动岛：弹簧延展回缩
   if (currentTheme === "island" && dom.islandPill) {
-    if (dom.alertSubtitle) dom.alertSubtitle.textContent = "新提醒 · 等待查看";
-    dom.islandPill.style.setProperty("--island-border", hexToRgba(app.color, 0.42));
-    dom.islandPill.style.setProperty("--island-glow", hexToRgba(app.color, 0.28));
+    dom.islandPill.style.setProperty("--island-border", hexToRgba(payload.color, 0.42));
+    dom.islandPill.style.setProperty("--island-glow", hexToRgba(payload.color, 0.28));
     dom.islandPill.dataset.expanded = "true";
     dom.islandAlert?.setAttribute("aria-hidden", "false");
 
@@ -444,7 +661,7 @@ function triggerNotificationAlert(app, holdMs = ALERT_HOLD_MS) {
     return;
   }
 
-  // 其他主题：专属通知铭牌柔和滑入、3.2s 后优雅隐去
+  // 其他主题：专属通知铭牌柔和滑入、定时后优雅隐去
   if (dom.alertBox) {
     dom.alertBox.setAttribute("aria-hidden", "false");
     dom.alertBox.classList.add("is-open");
@@ -452,10 +669,15 @@ function triggerNotificationAlert(app, holdMs = ALERT_HOLD_MS) {
   }
 }
 
+function triggerNotificationAlert(app, holdMs = ALERT_HOLD_MS) {
+  if (app) showAlertBanner({ ...app, subtitle: dom.defaultAlertSubtitle || "新提醒 · 等待查看" }, holdMs);
+}
+
 function dismissAlert(immediate = false) {
   window.clearTimeout(alertHideTimerId);
   alertHideTimerId = null;
   activeAlertId = null;
+  activeAlertPayload = null;
   alertUntil = 0;
   dom.alertBox?.classList.remove("is-open");
   dom.alertBox?.setAttribute("aria-hidden", "true");
@@ -634,7 +856,7 @@ function updateAppBadge(appId, unread, triggerIsland) {
       );
     }
 
-    if (triggerIsland) {
+    if (triggerIsland && !shouldSuppressAppAlert()) {
       triggerNotificationAlert(app);
     }
     return;
@@ -1084,11 +1306,14 @@ function setScreenAwake(awake) {
     clearAllDockExtinguish();
     stopLyricMotion();
     stopProgressAnimations();
+    stopPomodoroProgressAnim();
   } else {
     if (currentTheme === "lange") syncLangeClockHands(themeStageEl);
     renderDockApps(Array.from(appsMap.values()));
     updateLyrics(buildLiveLyricsFromCache(), true);
-    tickClock();
+    renderPomodoroChrome();
+    tickClock(true);
+    flushPendingPomodoroAlert();
   }
   if (!sleepVeilEl) {
     sleepVeilEl = document.createElement("div");
@@ -1151,22 +1376,33 @@ function handleServerMessage(raw, source = "ws") {
       }
       latestLyrics = msg.lyrics ? { ...msg.lyrics } : null;
       latestLyricsAt = performance.now();
-      if (activeAlertId && !appsMap.get(activeAlertId)?.unread) dismissAlert();
+      if (activeAlertId && activeAlertId !== POMODORO_ALERT_ID && !appsMap.get(activeAlertId)?.unread) dismissAlert();
       const targetTheme = normalizeThemeId(msg.theme || currentTheme);
       if (msg.theme && targetTheme === currentTheme) {
         // 即使服务端主题与初始回退一致，也将规范 ID 落盘清洗可能损坏的离线缓存
         persistTheme(targetTheme);
       }
       if (msg.awake === false) setScreenAwake(false);
-      switchThemeGracefully(targetTheme);
+      const nextPomo = normalizePomodoro(msg.pomodoro ?? null);
+      // 唤醒前先同步最新番茄快照，避免 setScreenAwake(true) 误补弹已过期的锁屏提醒
       const waking = !screenAwake && msg.awake === true;
+      if (waking) {
+        pomodoroState = nextPomo;
+        pomodoroSyncedAt = performance.now();
+        syncAlertSeqCursor(nextPomo, true);
+      }
+      switchThemeGracefully(targetTheme);
       if (waking) setScreenAwake(true);
       if (!pendingTheme && screenAwake && !waking) {
         renderDockApps(Array.from(appsMap.values()));
         updateLyrics(msg.lyrics || null, true);
       }
+      applyPomodoroState(nextPomo, { fromInit: true });
       break;
     }
+    case "pomodoro_update":
+      applyPomodoroState(msg.pomodoro ?? null);
+      break;
     case "theme_update":
       if (msg.theme) {
         const targetTheme = normalizeThemeId(msg.theme);
@@ -1277,6 +1513,7 @@ function bootstrap() {
 
   reduceMotion.addEventListener("change", () => {
     if (currentTheme === "lange") syncLangeClockHands(themeStageEl);
+    syncPomodoroProgressAnim();
   });
 
   if (preview) {
@@ -1287,6 +1524,15 @@ function bootstrap() {
       if (!screenAwake) return;
       dismissAlert();
       if (normalizeThemeId(data.theme) !== currentTheme) mountThemeImmediately(data.theme);
+      applyPomodoroState(
+        data.mode === "pomodoro"
+          ? {
+              active: true, status: "running", phase: "focus", next_phase: "short_break",
+              cycle: 1, total_cycles: 4, remaining_ms: 1475000, total_ms: 1500000, label: "深度专注",
+            }
+          : null,
+        { preview: true }
+      );
       renderDockApps(FALLBACK_APPS);
       const playing = data.mode === "lyrics" || data.mode === "music";
       updateLyrics({

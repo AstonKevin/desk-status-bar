@@ -1,5 +1,8 @@
 use crate::bridges::adb_bridge::AdbBridge;
-use crate::config::{is_valid_theme, save_config, AppConfig, AppRule, DEFAULT_THEME};
+use crate::config::{
+    is_valid_theme, save_config, AppConfig, AppRule, PomodoroConfig, DEFAULT_THEME,
+};
+use crate::pomodoro::{handle_phase_completed, PomodoroManager, PomodoroState};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -90,7 +93,7 @@ impl StoredLyrics {
     }
 }
 
-/// WebSocket 广播协议消息（严格对应协议 4.1 节）
+/// WebSocket 广播协议消息（严格对应协议 4.1 节与番茄钟三端契约）
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum WsMessage {
@@ -99,9 +102,13 @@ pub enum WsMessage {
         theme: String,
         apps: Vec<DisplayApp>,
         lyrics: LyricState,
+        pomodoro: PomodoroState,
     },
     ThemeUpdate {
         theme: String,
+    },
+    PomodoroUpdate {
+        pomodoro: PomodoroState,
     },
     AppBadge {
         app_id: String,
@@ -128,6 +135,22 @@ pub enum WsMessage {
     },
 }
 
+/// 配置提交广播粒度（按需轻量推送，避免破坏既有通知状态）
+#[derive(Clone, Copy)]
+enum CommitKind {
+    Full,
+    ThemeOnly,
+    PomodoroConfig,
+}
+
+/// 番茄钟配置更新错误分类（便于区分 400 参数校验与 409 只读态）
+#[derive(Debug, Clone)]
+pub enum PomodoroConfigError {
+    Invalid(String),
+    ReadOnly(String),
+    SaveFailed(String),
+}
+
 /// 全局共享运行状态（纯内存、事件驱动广播）
 pub struct AppState {
     pub config: RwLock<AppConfig>,
@@ -137,6 +160,7 @@ pub struct AppState {
     pub data_dir: PathBuf,
     pub unread_map: RwLock<HashMap<String, bool>>,
     lyrics: RwLock<StoredLyrics>,
+    pub pomodoro: PomodoroManager,
     pub adb: Arc<AdbBridge>,
     pub tx: broadcast::Sender<String>,
     pub ws_clients: AtomicUsize,
@@ -154,6 +178,7 @@ impl AppState {
         for app in &config.apps {
             unread.insert(app.id.clone(), false);
         }
+        let pomodoro = PomodoroManager::new(config.pomodoro.clone(), data_dir.clone());
         let (tx, _) = broadcast::channel(64);
         Self {
             config: RwLock::new(config),
@@ -163,6 +188,7 @@ impl AppState {
             data_dir,
             unread_map: RwLock::new(unread),
             lyrics: RwLock::new(StoredLyrics::default()),
+            pomodoro,
             adb,
             tx,
             ws_clients: AtomicUsize::new(0),
@@ -173,6 +199,55 @@ impl AppState {
             bt_reset_epoch: AtomicU64::new(0),
             shutdown: Notify::new(),
         }
+    }
+
+    /// 读取经当前时刻精准校准后的番茄钟实时快照
+    pub fn pomodoro_snapshot(&self) -> PomodoroState {
+        self.pomodoro.snapshot()
+    }
+
+    /// 广播番茄钟状态更新
+    pub fn broadcast_pomodoro_update(&self, pomodoro: PomodoroState) {
+        self.broadcast(&WsMessage::PomodoroUpdate { pomodoro });
+    }
+
+    /// 执行番茄钟状态机操作并广播结果
+    pub async fn pomodoro_action(
+        self: &Arc<Self>,
+        action: &str,
+        label: Option<&str>,
+    ) -> Result<PomodoroState, String> {
+        let outcome = self.pomodoro.apply_action(action, label)?;
+        if let Some(completion) = outcome.completion {
+            let state = completion.state.clone();
+            handle_phase_completed(self, completion).await;
+            return Ok(state);
+        }
+        if outcome.should_broadcast {
+            self.broadcast_pomodoro_update(outcome.state.clone());
+        }
+        Ok(outcome.state)
+    }
+
+    /// 校验并持久化番茄钟配置，不破坏既有通知状态
+    pub async fn update_pomodoro_config(
+        self: &Arc<Self>,
+        cfg: PomodoroConfig,
+    ) -> Result<PomodoroState, PomodoroConfigError> {
+        cfg.validate().map_err(PomodoroConfigError::Invalid)?;
+        if let Some(err) = &self.config_error {
+            return Err(PomodoroConfigError::ReadOnly(format!(
+                "配置只读，请修复后重启。{err}"
+            )));
+        }
+        let next_cfg = cfg.clone();
+        self.commit_config(CommitKind::PomodoroConfig, move |app_cfg| {
+            app_cfg.pomodoro = next_cfg;
+            Ok(())
+        })
+        .await
+        .map_err(PomodoroConfigError::SaveFailed)?;
+        Ok(self.pomodoro.snapshot())
     }
 
     /// 读取经当前时刻动态校准后的歌词快照（确保重连与亮屏瞬间进度对齐）
@@ -208,7 +283,7 @@ impl AppState {
     /// 在阻塞线程串行提交。客户端中途断开也不会打断落盘、内存更新和广播。
     async fn commit_config(
         self: &Arc<Self>,
-        theme_only: bool,
+        kind: CommitKind,
         edit: impl FnOnce(&mut AppConfig) -> Result<(), String> + Send + 'static,
     ) -> Result<(), String> {
         if let Some(err) = &self.config_error {
@@ -220,26 +295,37 @@ impl AppState {
             let mut next = current.clone();
             edit(&mut next)?;
             // 仅切换主题且目标主题未变化时，跳过重写磁盘以免覆盖 .bak 备份，并广播轻量主题事件
-            if theme_only && current.theme == next.theme {
+            if matches!(kind, CommitKind::ThemeOnly) && current.theme == next.theme {
                 state.broadcast(&WsMessage::ThemeUpdate {
                     theme: current.theme.clone(),
                 });
                 return Ok(());
             }
+            // 仅保存番茄钟配置且参数未变化时，同样跳过重写磁盘以免覆盖 .bak 备份，并广播当前快照
+            if matches!(kind, CommitKind::PomodoroConfig) && current.pomodoro == next.pomodoro {
+                let pomo = state.pomodoro.update_config(current.pomodoro.clone());
+                state.broadcast(&WsMessage::PomodoroUpdate { pomodoro: pomo });
+                return Ok(());
+            }
             save_config(&state.data_dir, &next)?;
             *current = next;
-            let msg = if theme_only {
-                WsMessage::ThemeUpdate {
+            let msg = match kind {
+                CommitKind::ThemeOnly => WsMessage::ThemeUpdate {
                     theme: current.theme.clone(),
+                },
+                CommitKind::PomodoroConfig => {
+                    let pomo = state.pomodoro.update_config(current.pomodoro.clone());
+                    WsMessage::PomodoroUpdate { pomodoro: pomo }
                 }
-            } else {
-                let mut unread = state.unread_map.blocking_write();
-                unread.retain(|id, _| current.apps.iter().any(|r| r.enabled && r.id == *id));
-                state.snapshot(
-                    &current,
-                    &unread,
-                    state.lyrics.blocking_read().live_snapshot(),
-                )
+                CommitKind::Full => {
+                    let mut unread = state.unread_map.blocking_write();
+                    unread.retain(|id, _| current.apps.iter().any(|r| r.enabled && r.id == *id));
+                    state.snapshot(
+                        &current,
+                        &unread,
+                        state.lyrics.blocking_read().live_snapshot(),
+                    )
+                }
             };
             state.broadcast(&msg);
             Ok(())
@@ -254,7 +340,7 @@ impl AppState {
             return Err(format!("未知的副屏主题 ID: {raw}"));
         }
         let theme = normalized.clone();
-        self.commit_config(true, move |cfg| {
+        self.commit_config(CommitKind::ThemeOnly, move |cfg| {
             cfg.theme = theme;
             Ok(())
         })
@@ -277,6 +363,7 @@ impl AppState {
             },
             apps: Self::display_apps(cfg, unread),
             lyrics,
+            pomodoro: self.pomodoro.snapshot(),
         }
     }
 
@@ -456,7 +543,7 @@ impl AppState {
         }
         validate_rule(&rule)?;
         let new_rule = rule.clone();
-        self.commit_config(false, move |cfg| {
+        self.commit_config(CommitKind::Full, move |cfg| {
             if cfg.apps.iter().any(|a| a.id == new_rule.id) {
                 return Err(format!("应用 ID '{}' 已存在", new_rule.id));
             }
@@ -475,7 +562,7 @@ impl AppState {
         validate_rule(&updated)?;
         updated.id = id.to_string();
         let new_rule = updated.clone();
-        self.commit_config(false, move |cfg| {
+        self.commit_config(CommitKind::Full, move |cfg| {
             let slot = cfg
                 .apps
                 .iter_mut()
@@ -490,7 +577,7 @@ impl AppState {
 
     pub async fn delete_app(self: &Arc<Self>, id: &str) -> Result<(), String> {
         let id = id.to_string();
-        self.commit_config(false, move |cfg| {
+        self.commit_config(CommitKind::Full, move |cfg| {
             let before = cfg.apps.len();
             cfg.apps.retain(|a| a.id != id);
             if cfg.apps.len() == before {

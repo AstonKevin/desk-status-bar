@@ -201,6 +201,35 @@
   const fChWebhook = document.getElementById("f-ch-webhook");
   const fEnabled = document.getElementById("f-enabled");
 
+  // 番茄钟 DOM 引用
+  const pomoCard = document.getElementById("pomo-card");
+  const pomoPhaseText = document.getElementById("pomo-phase-text");
+  const pomoCycleDots = document.getElementById("pomo-cycle-dots");
+  const pomoTimerEl = document.getElementById("pomo-timer");
+  const pomoLabelInput = document.getElementById("pomo-label-input");
+  const btnPomoPrimary = document.getElementById("btn-pomo-primary");
+  const btnPomoSkip = document.getElementById("btn-pomo-skip");
+  const btnPomoReset = document.getElementById("btn-pomo-reset");
+  const pomoProgressFill = document.getElementById("pomo-progress-fill");
+  const pomoTodayCount = document.getElementById("pomo-today-count");
+  const pomoTodayMinutes = document.getElementById("pomo-today-minutes");
+  const pomoCfgSummary = document.getElementById("pomo-cfg-summary");
+  const btnPomoSettings = document.getElementById("btn-pomo-settings");
+  const pomoSettingsForm = document.getElementById("pomo-settings");
+  const pomoCfgFocus = document.getElementById("pomo-cfg-focus");
+  const pomoCfgShort = document.getElementById("pomo-cfg-short");
+  const pomoCfgLong = document.getElementById("pomo-cfg-long");
+  const pomoCfgCycles = document.getElementById("pomo-cfg-cycles");
+  const pomoSettingsHint = document.getElementById("pomo-settings-hint");
+  const btnPomoSaveConfig = document.getElementById("btn-pomo-save-config");
+
+  const DEFAULT_POMO_CONFIG = {
+    focus_minutes: 25,
+    short_break_minutes: 5,
+    long_break_minutes: 15,
+    cycles_before_long_break: 4,
+  };
+
   // ---------------- 状态 ----------------
   let apps = [];
   let runningWindows = [];
@@ -210,6 +239,8 @@
   let statusRequest = 0;
   let themeRevision = 0;
   let lyricRevision = 0;
+  let pomoRevision = 0;
+  let pomoActionSeq = 0;
   let appsRequest = 0;
   let themeSaving = false;
   let requestedTheme = null;
@@ -221,6 +252,19 @@
   let previewMode = "idle";
   let hoverTimer = null;
   let category = "全部";
+
+  // 番茄钟运行态与本地平滑倒计时锚点
+  let pomoState = normalizePomodoro();
+  let pomoAnchorMs = 0;
+  let pomoAnchorAt = performance.now();
+  let pomoTickTimer = null;
+  let pomoActionBusy = false;
+  let pomoConfigSaving = false;
+  let pomoConfigDirty = false;
+  let pomoLabelDirty = false;
+  let pomoLabelComposing = false;
+  let pomoServerLabel = "";
+  let pomoInFlightLabel = null;
   const previewScreen = document.getElementById("preview-screen");
   const applyPreview = document.getElementById("btn-apply-preview");
   const saveRule = appForm.querySelector('[type="submit"]');
@@ -304,6 +348,7 @@
     const request = ++statusRequest;
     const themeAtRequest = themeRevision;
     const lyricAtRequest = lyricRevision;
+    const pomoAtRequest = pomoRevision;
     try {
       const data = await api("/api/system/status");
       if (request !== statusRequest) return;
@@ -323,10 +368,14 @@
         scannerPanel.classList.add("is-hidden");
         if (!editorPanel.classList.contains("is-hidden")) closeEditor();
       }
+      renderPomodoroSettingsState();
       if (themeAtRequest === themeRevision) {
         syncTheme(data.theme);
       }
       renderThemeStatus();
+      if (pomoAtRequest === pomoRevision && data.pomodoro) {
+        syncPomodoro(data.pomodoro);
+      }
       adbDot.dataset.state = bt + usb ? "online" : "offline";
       if (bt + usb) {
         const links = [bt && "蓝牙 " + bt + " 台", usb && "USB " + usb + " 台"].filter(Boolean);
@@ -368,7 +417,17 @@
         themeRevision++;
         syncTheme(msg.theme);
       }
-      if (msg.type === "init_state") loadApps();
+      if (msg.type === "pomodoro_update" && msg.pomodoro) {
+        pomoRevision++;
+        syncPomodoro(msg.pomodoro);
+      }
+      if (msg.type === "init_state") {
+        if (msg.pomodoro) {
+          pomoRevision++;
+          syncPomodoro(msg.pomodoro);
+        }
+        loadApps();
+      }
       if (["init_state", "connections", "screen_power"].includes(msg.type)) loadStatus();
     };
     socket.onclose = () => {
@@ -380,6 +439,431 @@
       wsClientsEl.textContent = "—";
       window.setTimeout(watchStatus, 3000);
     };
+  }
+
+  // ---------------- 番茄钟状态同步与交互 ----------------
+  function normalizeLabel(text) {
+    return Array.from(String(text || "").trim()).slice(0, 40).join("");
+  }
+
+  function normalizePomodoro(raw = {}) {
+    const src = raw && typeof raw === "object" ? raw : {};
+    const cfgSrc = src.config && typeof src.config === "object" ? src.config : {};
+    const config = {
+      focus_minutes: Math.max(1, Number(cfgSrc.focus_minutes) || DEFAULT_POMO_CONFIG.focus_minutes),
+      short_break_minutes: Math.max(1, Number(cfgSrc.short_break_minutes) || DEFAULT_POMO_CONFIG.short_break_minutes),
+      long_break_minutes: Math.max(1, Number(cfgSrc.long_break_minutes) || DEFAULT_POMO_CONFIG.long_break_minutes),
+      cycles_before_long_break: Math.max(1, Number(cfgSrc.cycles_before_long_break) || DEFAULT_POMO_CONFIG.cycles_before_long_break),
+    };
+    const status = ["idle", "running", "paused", "waiting"].includes(src.status) ? src.status : "idle";
+    const phase = ["focus", "short_break", "long_break"].includes(src.phase) ? src.phase : "focus";
+    const next_phase = ["focus", "short_break", "long_break"].includes(src.next_phase) ? src.next_phase : "short_break";
+    const total_cycles = Math.max(1, Number(src.total_cycles) || config.cycles_before_long_break);
+    const cycle = Math.min(total_cycles, Math.max(1, Number(src.cycle) || 1));
+    const defaultTotalMs = config.focus_minutes * 60000;
+    const total_ms = Math.max(0, Number(src.total_ms) || defaultTotalMs);
+    const remaining_ms = status === "idle" || status === "waiting" ? 0 : Math.max(0, Number(src.remaining_ms) || 0);
+    return {
+      active: typeof src.active === "boolean" ? src.active : status !== "idle",
+      status,
+      phase,
+      next_phase,
+      cycle,
+      total_cycles,
+      remaining_ms,
+      total_ms,
+      label: typeof src.label === "string" ? src.label : "",
+      alert_seq: Math.max(0, Number(src.alert_seq) || 0),
+      today_completed: Math.max(0, Number(src.today_completed) || 0),
+      today_focus_minutes: Math.max(0, Number(src.today_focus_minutes) || 0),
+      config,
+    };
+  }
+
+  function formatPomodoroTime(ms) {
+    const totalSec = Math.max(0, Math.ceil((Number(ms) || 0) / 1000));
+    const hours = Math.floor(totalSec / 3600);
+    const minutes = Math.floor((totalSec % 3600) / 60);
+    const seconds = totalSec % 60;
+    const pad = (n) => String(n).padStart(2, "0");
+    if (totalSec >= 3600) {
+      return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
+    }
+    return `${pad(minutes)}:${pad(seconds)}`;
+  }
+
+  function pomoPhaseName(phase) {
+    if (phase === "short_break") return "短休息";
+    if (phase === "long_break") return "长休息";
+    return "专注";
+  }
+
+  function pomoNextButtonText(nextPhase) {
+    if (nextPhase === "short_break") return "开始短休息";
+    if (nextPhase === "long_break") return "开始长休息";
+    return "开始下一轮专注";
+  }
+
+  function getLiveRemainingMs() {
+    if (pomoState.status === "idle") {
+      return pomoState.total_ms || pomoState.config.focus_minutes * 60000;
+    }
+    if (pomoState.status === "waiting") return 0;
+    if (pomoState.status === "paused") return pomoState.remaining_ms;
+    const elapsed = Math.max(0, performance.now() - pomoAnchorAt);
+    return Math.max(0, pomoAnchorMs - elapsed);
+  }
+
+  function stopPomoTicker() {
+    if (pomoTickTimer) {
+      clearTimeout(pomoTickTimer);
+      pomoTickTimer = null;
+    }
+  }
+
+  function renderPomodoroClock() {
+    const liveMs = getLiveRemainingMs();
+    const text = formatPomodoroTime(liveMs);
+    pomoTimerEl.textContent = text;
+    pomoTimerEl.classList.toggle("is-long", text.length > 5);
+
+    let pct = 0;
+    if (pomoState.status === "waiting") {
+      pct = 100;
+    } else if (pomoState.status !== "idle" && pomoState.total_ms > 0) {
+      pct = Math.min(100, Math.max(0, ((pomoState.total_ms - liveMs) / pomoState.total_ms) * 100));
+    }
+    pomoProgressFill.style.width = `${pct.toFixed(2)}%`;
+    return liveMs;
+  }
+
+  function schedulePomoTick() {
+    stopPomoTicker();
+    if (pomoState.status !== "running") return;
+    const liveMs = renderPomodoroClock();
+    if (liveMs <= 0) return;
+    const mod = liveMs % 1000;
+    const delay = (mod === 0 ? 1000 : mod) + 16;
+    pomoTickTimer = setTimeout(() => {
+      pomoTickTimer = null;
+      schedulePomoTick();
+    }, delay);
+  }
+
+  function renderPomodoroCycleDots() {
+    const total = pomoState.total_cycles;
+    const cycle = pomoState.cycle;
+    const { status, phase } = pomoState;
+    pomoCycleDots.innerHTML = "";
+    pomoCycleDots.title = `每 ${total} 轮专注后进入长休息`;
+    for (let i = 1; i <= total; i++) {
+      const dot = document.createElement("span");
+      dot.className = "pomo-cycle-dot";
+      if (status !== "idle") {
+        const isDone =
+          phase === "long_break" ||
+          (phase === "short_break" && i <= cycle) ||
+          (phase === "focus" && (status === "waiting" ? i <= cycle : i < cycle));
+        const isCurrent = phase === "focus" && (status === "running" || status === "paused") && i === cycle;
+        if (isDone) dot.classList.add("is-done");
+        if (isCurrent) dot.classList.add("is-current");
+      }
+      pomoCycleDots.appendChild(dot);
+    }
+  }
+
+  function renderPomodoroSettingsState() {
+    btnPomoSaveConfig.disabled = readOnly || pomoConfigSaving;
+    btnPomoSaveConfig.textContent = readOnly ? "配置只读" : pomoConfigSaving ? "保存中…" : "保存设置";
+    btnPomoSaveConfig.title = readOnly ? "配置处于只读态，请修复 config.json 后重启再保存" : "";
+    for (const input of [pomoCfgFocus, pomoCfgShort, pomoCfgLong, pomoCfgCycles]) {
+      input.readOnly = readOnly;
+    }
+    pomoSettingsHint.classList.toggle("is-warn", readOnly);
+    pomoSettingsHint.textContent = readOnly
+      ? "当前配置只读（config.json 异常），暂不可保存时长设置；请修复后重启。"
+      : "保存后写入配置；运行中不打断当前倒计时，下阶段生效。";
+  }
+
+  function fillPomodoroConfigInputs(cfg) {
+    pomoCfgFocus.value = String(cfg.focus_minutes);
+    pomoCfgShort.value = String(cfg.short_break_minutes);
+    pomoCfgLong.value = String(cfg.long_break_minutes);
+    pomoCfgCycles.value = String(cfg.cycles_before_long_break);
+  }
+
+  function isEditingPomoConfig() {
+    return [pomoCfgFocus, pomoCfgShort, pomoCfgLong, pomoCfgCycles].includes(document.activeElement);
+  }
+
+  function renderPomodoro() {
+    const { status, phase, next_phase, cycle, total_cycles, config } = pomoState;
+    pomoCard.dataset.status = status;
+    pomoCard.dataset.phase = phase;
+
+    // 阶段胶囊文案
+    if (status === "idle") {
+      pomoPhaseText.textContent = "未开启";
+    } else if (status === "running") {
+      const label = phase === "focus" ? "专注中" : pomoPhaseName(phase);
+      pomoPhaseText.textContent = `${label} · 第 ${cycle}/${total_cycles} 轮`;
+    } else if (status === "paused") {
+      pomoPhaseText.textContent = `已暂停 · ${pomoPhaseName(phase)} 第 ${cycle}/${total_cycles} 轮`;
+    } else {
+      pomoPhaseText.textContent =
+        phase === "focus"
+          ? `专注完成 · 等待进入${pomoPhaseName(next_phase)}`
+          : `${pomoPhaseName(phase)}结束 · 等待进入下一轮专注`;
+    }
+
+    renderPomodoroCycleDots();
+
+    // 根据运行状态切换主操作按钮组
+    if (status === "idle") {
+      btnPomoPrimary.textContent = "开始专注";
+      btnPomoSkip.hidden = true;
+      btnPomoReset.hidden = true;
+    } else if (status === "running") {
+      btnPomoPrimary.textContent = "暂停";
+      btnPomoSkip.hidden = false;
+      btnPomoReset.hidden = false;
+    } else if (status === "paused") {
+      btnPomoPrimary.textContent = "继续";
+      btnPomoSkip.hidden = false;
+      btnPomoReset.hidden = false;
+    } else {
+      btnPomoPrimary.textContent = pomoNextButtonText(next_phase);
+      btnPomoSkip.hidden = true;
+      btnPomoReset.hidden = false;
+    }
+
+    btnPomoPrimary.disabled = pomoActionBusy;
+    btnPomoSkip.disabled = pomoActionBusy;
+    btnPomoReset.disabled = pomoActionBusy;
+
+    // 今日轻量统计与配置摘要
+    pomoTodayCount.textContent = String(pomoState.today_completed);
+    pomoTodayMinutes.textContent = String(pomoState.today_focus_minutes);
+    pomoCfgSummary.textContent = `${config.focus_minutes} / ${config.short_break_minutes} / ${config.long_break_minutes} 分 · ${config.cycles_before_long_break} 轮`;
+
+    if (!pomoConfigDirty && !isEditingPomoConfig()) {
+      fillPomodoroConfigInputs(config);
+    }
+
+    renderPomodoroSettingsState();
+    renderPomodoroClock();
+    schedulePomoTick();
+  }
+
+  function syncPomodoro(raw) {
+    const prevActive = pomoState.active;
+    const prevServerLabel = pomoServerLabel;
+    pomoState = normalizePomodoro(raw);
+    pomoAnchorMs = pomoState.remaining_ms;
+    pomoAnchorAt = performance.now();
+    pomoServerLabel = pomoState.label;
+
+    const editingLabel = document.activeElement === pomoLabelInput || pomoLabelComposing;
+    if (!editingLabel) {
+      // 非编辑态同步标题；idle 下若用户已输入未提交草稿且后端未变更标题，则保留草稿
+      const serverChanged = pomoServerLabel !== prevServerLabel || (prevActive && !pomoState.active);
+      if (serverChanged || !pomoLabelDirty || pomoState.active) {
+        pomoLabelInput.value = pomoServerLabel;
+        pomoLabelDirty = false;
+      }
+    }
+    renderPomodoro();
+  }
+
+  async function runPomodoroAction(action, extra = {}, toastMsg = "") {
+    if (pomoActionBusy) return;
+    pomoActionBusy = true;
+    const seq = ++pomoActionSeq;
+    renderPomodoro();
+    try {
+      const payload = { action, ...extra };
+      const res = await api("/api/pomodoro/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (seq === pomoActionSeq && res.pomodoro) {
+        pomoRevision++;
+        if (action === "start" || action === "reset") pomoLabelDirty = false;
+        syncPomodoro(res.pomodoro);
+      }
+      if (typeof toastMsg === "function") {
+        const msg = toastMsg(res.pomodoro || pomoState);
+        if (msg) showToast(msg);
+      } else if (toastMsg) {
+        showToast(toastMsg);
+      }
+    } catch (err) {
+      showToast("番茄钟操作失败：" + err.message);
+    } finally {
+      pomoActionBusy = false;
+      renderPomodoro();
+    }
+  }
+
+  async function syncPomodoroLabel() {
+    if (!pomoState.active) return;
+    const nextLabel = normalizeLabel(pomoLabelInput.value);
+    if (pomoLabelInput.value !== nextLabel) pomoLabelInput.value = nextLabel;
+    if (nextLabel === pomoServerLabel || nextLabel === pomoInFlightLabel) {
+      pomoLabelDirty = false;
+      return;
+    }
+    pomoInFlightLabel = nextLabel;
+    const seq = ++pomoActionSeq;
+    try {
+      const res = await api("/api/pomodoro/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "set_label", label: nextLabel }),
+      });
+      if (seq === pomoActionSeq && res.pomodoro) {
+        pomoRevision++;
+        if (normalizeLabel(pomoLabelInput.value) === nextLabel) {
+          pomoLabelDirty = false;
+        }
+        syncPomodoro(res.pomodoro);
+        showToast(nextLabel ? "已同步专注任务到副屏" : "已清空专注任务");
+      }
+    } catch (err) {
+      showToast("同步任务标题失败：" + err.message);
+    } finally {
+      if (pomoInFlightLabel === nextLabel) pomoInFlightLabel = null;
+    }
+  }
+
+  function parseIntInRange(inputEl, min, max, fieldLabel) {
+    const raw = inputEl.value.trim();
+    if (!/^\d+$/.test(raw)) {
+      throw new Error(`${fieldLabel}需为 ${min}–${max} 的整数`);
+    }
+    const num = Number(raw);
+    if (!Number.isInteger(num) || num < min || num > max) {
+      throw new Error(`${fieldLabel}需在 ${min}–${max} 之间`);
+    }
+    return num;
+  }
+
+  async function submitPomodoroConfig(event) {
+    event.preventDefault();
+    if (readOnly) return showToast("当前配置只读，无法保存番茄钟设置");
+    if (pomoConfigSaving) return;
+
+    let payload;
+    try {
+      payload = {
+        focus_minutes: parseIntInRange(pomoCfgFocus, 1, 180, "专注时长（分钟）"),
+        short_break_minutes: parseIntInRange(pomoCfgShort, 1, 60, "短休息时长（分钟）"),
+        long_break_minutes: parseIntInRange(pomoCfgLong, 1, 90, "长休息时长（分钟）"),
+        cycles_before_long_break: parseIntInRange(pomoCfgCycles, 1, 12, "长休轮数"),
+      };
+    } catch (err) {
+      return showToast(err.message);
+    }
+
+    pomoConfigSaving = true;
+    renderPomodoroSettingsState();
+    try {
+      const res = await api("/api/pomodoro/config", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      pomoConfigDirty = false;
+      if (res.pomodoro) {
+        pomoRevision++;
+        syncPomodoro(res.pomodoro);
+      }
+      showToast(pomoState.active ? "已保存番茄钟设置（下一阶段生效）" : "已保存番茄钟设置");
+    } catch (err) {
+      showToast("保存番茄钟设置失败：" + err.message);
+    } finally {
+      pomoConfigSaving = false;
+      renderPomodoroSettingsState();
+    }
+  }
+
+  function initPomodoro() {
+    btnPomoPrimary.addEventListener("click", () => {
+      if (pomoState.status === "idle") {
+        const label = normalizeLabel(pomoLabelInput.value);
+        pomoLabelInput.value = label;
+        runPomodoroAction("start", { label }, "已开始番茄专注");
+      } else if (pomoState.status === "running") {
+        runPomodoroAction("pause", {}, "番茄钟已暂停");
+      } else if (pomoState.status === "paused") {
+        runPomodoroAction("resume", {}, "已继续番茄计时");
+      } else {
+        const nextMsg =
+          pomoState.next_phase === "focus"
+            ? "已开始下一轮专注"
+            : `已开始${pomoPhaseName(pomoState.next_phase)}`;
+        runPomodoroAction("next", {}, nextMsg);
+      }
+    });
+
+    btnPomoSkip.addEventListener("click", () => {
+      runPomodoroAction("skip", {}, (next) => `已跳过，进入${pomoPhaseName(next.phase)}`);
+    });
+
+    btnPomoReset.addEventListener("click", () => {
+      runPomodoroAction("reset", {}, "已结束番茄钟，副屏恢复时钟");
+    });
+
+    pomoLabelInput.addEventListener("compositionstart", () => {
+      pomoLabelComposing = true;
+    });
+    pomoLabelInput.addEventListener("compositionend", () => {
+      pomoLabelComposing = false;
+    });
+    pomoLabelInput.addEventListener("input", () => {
+      pomoLabelDirty = true;
+    });
+    pomoLabelInput.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || e.isComposing || pomoLabelComposing) return;
+      e.preventDefault();
+      if (pomoState.active) {
+        syncPomodoroLabel();
+      }
+      pomoLabelInput.blur();
+    });
+    pomoLabelInput.addEventListener("blur", () => {
+      if (pomoState.active) {
+        syncPomodoroLabel();
+      }
+    });
+
+    btnPomoSettings.addEventListener("click", () => {
+      const opening = pomoSettingsForm.hidden;
+      pomoSettingsForm.hidden = !opening;
+      btnPomoSettings.setAttribute("aria-expanded", String(opening));
+      btnPomoSettings.textContent = opening ? "收起设置" : "时长设置";
+      if (opening && !pomoConfigDirty) {
+        fillPomodoroConfigInputs(pomoState.config);
+      }
+    });
+
+    for (const input of [pomoCfgFocus, pomoCfgShort, pomoCfgLong, pomoCfgCycles]) {
+      input.addEventListener("input", () => {
+        pomoConfigDirty = true;
+      });
+    }
+
+    pomoSettingsForm.addEventListener("submit", submitPomodoroConfig);
+
+    // 切回页面标签时立即用精准时间戳重新校准倒计时
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && pomoState.status === "running") {
+        schedulePomoTick();
+      }
+    });
+
+    renderPomodoro();
   }
 
   // ---------------- 副屏艺术主题热切换 ----------------
@@ -1069,6 +1553,7 @@
   appForm.addEventListener("submit", submitForm);
 
   initSwatches();
+  initPomodoro();
   renderThemeGrid();
   initPreview();
   watchStatus();

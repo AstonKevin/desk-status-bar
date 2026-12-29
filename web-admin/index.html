@@ -69,6 +69,100 @@
         </div>
       </section>
 
+      <!-- 番茄钟专注控制面板 -->
+      <section class="panel" aria-label="番茄钟">
+        <div class="panel-head">
+          <div>
+            <h2>番茄钟</h2>
+            <p class="panel-desc">开启后副屏自动切换倒计时，专注期静默顶部弹窗并保留底部未读微光。</p>
+          </div>
+        </div>
+
+        <div class="pomo-card" id="pomo-card" data-status="idle" data-phase="focus">
+          <div class="pomo-main">
+            <!-- 倒计时读数、阶段胶囊与轮次指示 -->
+            <div class="pomo-clock-col">
+              <div class="pomo-meta-row">
+                <span class="pomo-phase-pill" id="pomo-phase-pill">
+                  <span class="pomo-pill-dot" aria-hidden="true"></span>
+                  <span id="pomo-phase-text">未开启</span>
+                </span>
+                <div class="pomo-cycle-dots" id="pomo-cycle-dots" aria-hidden="true"></div>
+              </div>
+              <div class="pomo-timer tabular" id="pomo-timer">25:00</div>
+            </div>
+
+            <!-- 专注任务标题与动态主控操作区 -->
+            <div class="pomo-control-col">
+              <label class="sr-only" for="pomo-label-input">本次专注内容</label>
+              <input
+                class="input"
+                id="pomo-label-input"
+                type="text"
+                maxlength="40"
+                autocomplete="off"
+                placeholder="可选：输入本次专注内容（如 写论文、整理代码）"
+              />
+              <div class="pomo-actions">
+                <button class="btn btn-primary" id="btn-pomo-primary" type="button">开始专注</button>
+                <button class="btn btn-secondary" id="btn-pomo-skip" type="button" hidden>跳过阶段</button>
+                <button class="btn btn-ghost" id="btn-pomo-reset" type="button" hidden>结束并回时钟</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 柔和极细进度条 -->
+          <div class="pomo-progress" aria-hidden="true">
+            <div class="pomo-progress-fill" id="pomo-progress-fill"></div>
+          </div>
+
+          <!-- 今日统计与时长设置入口 -->
+          <div class="pomo-footer">
+            <div class="pomo-stats" aria-label="今日番茄统计">
+              <span>今日完成 <strong class="tabular" id="pomo-today-count">0</strong> 个番茄</span>
+              <span class="pomo-stat-sep" aria-hidden="true">·</span>
+              <span>累计专注 <strong class="tabular" id="pomo-today-minutes">0</strong> 分钟</span>
+            </div>
+            <div class="pomo-footer-right">
+              <span class="pomo-cfg-summary mono" id="pomo-cfg-summary">25 / 5 / 15 分 · 4 轮</span>
+              <button
+                class="btn btn-ghost btn-sm"
+                id="btn-pomo-settings"
+                type="button"
+                aria-expanded="false"
+                aria-controls="pomo-settings"
+              >时长设置</button>
+            </div>
+          </div>
+
+          <!-- 时长与轮数折叠设置区（默认收起） -->
+          <form class="pomo-settings" id="pomo-settings" autocomplete="off" novalidate hidden>
+            <div class="pomo-settings-grid">
+              <div class="pomo-setting-field">
+                <label for="pomo-cfg-focus">专注（分钟，1-180）</label>
+                <input class="input tabular" id="pomo-cfg-focus" type="number" min="1" max="180" step="1" value="25" />
+              </div>
+              <div class="pomo-setting-field">
+                <label for="pomo-cfg-short">短休息（分钟，1-60）</label>
+                <input class="input tabular" id="pomo-cfg-short" type="number" min="1" max="60" step="1" value="5" />
+              </div>
+              <div class="pomo-setting-field">
+                <label for="pomo-cfg-long">长休息（分钟，1-90）</label>
+                <input class="input tabular" id="pomo-cfg-long" type="number" min="1" max="90" step="1" value="15" />
+              </div>
+              <div class="pomo-setting-field">
+                <label for="pomo-cfg-cycles">长休轮数（轮，1-12）</label>
+                <input class="input tabular" id="pomo-cfg-cycles" type="number" min="1" max="12" step="1" value="4" />
+              </div>
+            </div>
+            <div class="pomo-settings-footer">
+              <span class="hint" id="pomo-settings-hint">保存后写入配置；运行中不打断当前倒计时，下阶段生效。</span>
+              <button class="btn btn-primary btn-sm" id="btn-pomo-save-config" type="submit">保存设置</button>
+            </div>
+          </form>
+        </div>
+      </section>
+
       <!-- 副屏艺术主题热切换面板 -->
       <section class="panel" aria-label="副屏艺术主题">
         <div class="panel-head">
@@ -87,6 +181,7 @@
                 <button type="button" data-mode="lyrics" aria-pressed="false">歌词</button>
                 <button type="button" data-mode="music" aria-pressed="false">纯音乐</button>
                 <button type="button" data-mode="alert" aria-pressed="false">提醒</button>
+                <button type="button" data-mode="pomodoro" aria-pressed="false">番茄钟</button>
               </div>
             </div>
             <iframe title="副屏主题本地预览" id="preview-screen" src="/?preview" tabindex="-1"></iframe>

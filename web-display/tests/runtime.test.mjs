@@ -92,6 +92,9 @@ class FakeElement {
     );
   }
 
+  get parentElement() {
+    return this.parentNode;
+  }
   get id() {
     return this._attrs.get("id") || "";
   }
@@ -189,6 +192,10 @@ class FakeElement {
   focus() {
     this._env.focusedElement = this;
     this.dispatchEvent("focus");
+  }
+  blur() {
+    if (this._env.focusedElement === this) this._env.focusedElement = null;
+    this.dispatchEvent("blur");
   }
   scrollIntoView() {}
 
@@ -498,6 +505,16 @@ function bootDisplay(options = {}) {
     bodyCode
   );
 
+  const wrappedSyncLange = (root) => {
+    const prev = globalThis.window;
+    globalThis.window = windowObj;
+    try {
+      return syncLangeClockHands(root);
+    } finally {
+      globalThis.window = prev;
+    }
+  };
+
   runner(
     windowObj,
     document,
@@ -510,7 +527,7 @@ function bootDisplay(options = {}) {
     fakeAnimate,
     buildThemeMarkup,
     normalizeThemeId,
-    syncLangeClockHands,
+    wrappedSyncLange,
     updateSolariDigits
   );
 
@@ -888,11 +905,17 @@ function bootAdmin(apiHandler) {
     "btn-add-app", "btn-open-scanner", "btn-refresh", "btn-launch-app",
     "btn-adb-reconnect", "btn-screen-sleep", "btn-screen-wake", "btn-rescan",
     "btn-close-scanner", "btn-close-editor", "btn-extract-icon", "color-swatches",
+    "pomo-card", "pomo-phase-pill", "pomo-phase-text", "pomo-cycle-dots", "pomo-timer",
+    "pomo-label-input", "btn-pomo-primary", "btn-pomo-skip", "btn-pomo-reset",
+    "pomo-progress-fill", "pomo-today-count", "pomo-today-minutes", "pomo-cfg-summary",
+    "btn-pomo-settings", "pomo-settings", "pomo-cfg-focus", "pomo-cfg-short",
+    "pomo-cfg-long", "pomo-cfg-cycles", "pomo-settings-hint", "btn-pomo-save-config",
   ]) {
     makeEl("div", id);
   }
   elements.get("scanner-panel").classList.add("is-hidden");
   elements.get("editor-panel").classList.add("is-hidden");
+  elements.get("pomo-settings").hidden = true;
 
   const appForm = makeEl("form", "app-form");
   const submitBtn = makeEl("button");
@@ -900,7 +923,7 @@ function bootAdmin(apiHandler) {
   appForm.appendChild(submitBtn);
 
   const previewModes = makeEl("div", "preview-modes");
-  for (const mode of ["idle", "lyrics", "music", "alert"]) {
+  for (const mode of ["idle", "lyrics", "music", "alert", "pomodoro"]) {
     const b = makeEl("button");
     b.setAttribute("data-mode", mode);
     b.setAttribute("aria-pressed", String(mode === "idle"));
@@ -917,6 +940,9 @@ function bootAdmin(apiHandler) {
   const docListeners = new Map();
   const document = {
     hidden: false,
+    get activeElement() {
+      return env.focusedElement;
+    },
     getElementById: (id) => elements.get(id) || null,
     createElement: (tag) => new FakeElement(tag, env),
     addEventListener: (type, fn) => {
@@ -961,11 +987,13 @@ function bootAdmin(apiHandler) {
     confirm: () => true,
   };
   const location = { protocol: "http:", host: "127.0.0.1:8765", origin: "http://127.0.0.1:8765" };
+  const performance = { now: timers.now };
 
   const runner = new Function(
     "window",
     "document",
     "location",
+    "performance",
     "fetch",
     "WebSocket",
     "IntersectionObserver",
@@ -977,6 +1005,7 @@ function bootAdmin(apiHandler) {
     windowObj,
     document,
     location,
+    performance,
     fetchFn,
     FakeAdminWS,
     FakeIntersectionObserver,
@@ -1047,13 +1076,13 @@ test("管理台：5 分类筛选、键盘/悬停预览、4 示例隔离及离线
   ctx.timers.advance(120);
   assert.equal(ctx.elements.get("preview-name").textContent, "高定灵动岛");
 
-  // 2) 4 种示例切换仅发 postMessage，不触发任何真实推送请求
+  // 2) 5 种示例切换仅发 postMessage，不触发任何真实推送请求
   const callsBeforeModes = ctx.fetchCalls.length;
   for (const btn of ctx.previewModes.children) btn.click();
   assert.equal(ctx.fetchCalls.length, callsBeforeModes);
   assert.deepEqual(
-    ctx.postedPreviews.slice(-4).map((p) => p.data.mode),
-    ["idle", "lyrics", "music", "alert"]
+    ctx.postedPreviews.slice(-5).map((p) => p.data.mode),
+    ["idle", "lyrics", "music", "alert", "pomodoro"]
   );
 
   // 3) 离线 / 蓝牙 / USB / 只读态提示
@@ -1097,4 +1126,319 @@ test("管理台：5 分类筛选、键盘/悬停预览、4 示例隔离及离线
   assert.equal(ctx.elements.get("adb-text").textContent, "管理台连接中断");
   assert.equal(ctx.elements.get("adb-meta").title, "正在自动重连…");
   assert.equal(ctx.elements.get("ws-clients").textContent, "—");
+});
+
+// ---------------- 6. 副屏番茄钟：倒计时切换、专注静默、到点唤醒补弹与预览 ----------------
+
+function makePomodoro(overrides = {}) {
+  return {
+    active: true,
+    status: "running",
+    phase: "focus",
+    next_phase: "short_break",
+    cycle: 1,
+    total_cycles: 4,
+    remaining_ms: 1500000,
+    total_ms: 1500000,
+    label: "写论文",
+    alert_seq: 0,
+    today_completed: 0,
+    today_focus_minutes: 0,
+    config: {
+      focus_minutes: 25,
+      short_break_minutes: 5,
+      long_break_minutes: 15,
+      cycles_before_long_break: 4,
+    },
+    ...overrides,
+  };
+}
+
+test("番茄钟倒计时：<60m 与 >=60m 槽位切换、本地锚点递减、暂停冻结与切主题保持", () => {
+  const ctx = bootDisplay({ bridge: { onWebReady() {}, onUsbConnection() {} } });
+  ctx.window.__dsbBluetooth(true);
+
+  // 1) 兼容旧 InitState（不含 pomodoro 字段）默认保持 idle 普通时钟态
+  ctx.window.__dsbOnMessage(
+    JSON.stringify({ type: "init_state", awake: true, theme: "island", apps: [], lyrics: { playing: false } })
+  );
+  let screen = ctx.themeStageEl.querySelector(".screen");
+  assert.equal(screen.dataset.pomodoro, "false");
+  assert.equal(ctx.themeStageEl.querySelector("[data-pomo-hud]").getAttribute("aria-hidden"), "true");
+
+  // 2) >=60 分钟（01:00:02）：主 4 位显示 HH:MM，保留小秒数槽且 data-pomo-hours="true"
+  ctx.window.__dsbOnMessage(
+    JSON.stringify({
+      type: "pomodoro_update",
+      pomodoro: makePomodoro({ remaining_ms: 3602000, total_ms: 5400000, label: "深度写作" }),
+    })
+  );
+  assert.equal(screen.dataset.pomodoro, "true");
+  assert.equal(screen.dataset.pomoHours, "true");
+  assert.equal(screen.dataset.pomoPhase, "focus");
+  assert.equal(screen.dataset.pomoStatus, "running");
+  assert.equal(ctx.themeStageEl.querySelector("[data-clock-hh]").textContent, "01");
+  assert.equal(ctx.themeStageEl.querySelector("[data-clock-mm]").textContent, "00");
+  assert.equal(ctx.themeStageEl.querySelector("[data-clock-ss]").textContent, ":02");
+  assert.equal(ctx.themeStageEl.querySelector("[data-pomo-text]").textContent, "专注 1/4 · 深度写作");
+
+  // 推进 3 秒后跨过 60 分钟阈值 -> 自动切为 MM:SS（59:59）并隐藏小秒数槽
+  ctx.timers.advance(3050);
+  assert.equal(screen.dataset.pomoHours, "false");
+  assert.equal(ctx.themeStageEl.querySelector("[data-clock-hh]").textContent, "59");
+  assert.equal(ctx.themeStageEl.querySelector("[data-clock-mm]").textContent, "59");
+
+  // 3) 暂停态冻结剩余时间，切换文案并停止进度动画
+  ctx.window.__dsbOnMessage(
+    JSON.stringify({
+      type: "pomodoro_update",
+      pomodoro: makePomodoro({ status: "paused", remaining_ms: 1495000, total_ms: 1500000 }),
+    })
+  );
+  assert.equal(screen.dataset.pomoStatus, "paused");
+  assert.equal(ctx.themeStageEl.querySelector("[data-clock-hh]").textContent, "24");
+  assert.equal(ctx.themeStageEl.querySelector("[data-clock-mm]").textContent, "55");
+  assert.equal(ctx.themeStageEl.querySelector("[data-pomo-text]").textContent, "已暂停 · 专注 1/4");
+  const pomoFill = ctx.themeStageEl.querySelector("[data-pomo-fill]");
+  assert.equal(ctx.runningAnims().some((a) => a.el === pomoFill), false);
+  ctx.timers.advance(5000);
+  assert.equal(ctx.themeStageEl.querySelector("[data-clock-mm]").textContent, "55");
+
+  // 4) 切主题（solari 翻页钟、nixie 辉光管）完整保留番茄钟状态、顶栏与倒计时读数
+  ctx.window.__dsbOnMessage(
+    JSON.stringify({
+      type: "pomodoro_update",
+      pomodoro: makePomodoro({ status: "running", remaining_ms: 605000, total_ms: 1500000, label: "" }),
+    })
+  );
+  ctx.window.__dsbOnMessage(JSON.stringify({ type: "theme_update", theme: "solari" }));
+  ctx.timers.advance(400);
+  assert.equal(ctx.currentThemeId(), "solari");
+  screen = ctx.themeStageEl.querySelector(".screen");
+  assert.equal(screen.dataset.pomodoro, "true");
+  assert.equal(screen.dataset.pomoHours, "false");
+  assert.equal(ctx.themeStageEl.querySelector("[data-pomo-text]").textContent, "专注 1/4");
+  assert.equal(ctx.themeStageEl.querySelector('.sf-card[data-sf-slot="d0"]').dataset.val, "1");
+  assert.equal(ctx.themeStageEl.querySelector('.sf-card[data-sf-slot="d1"]').dataset.val, "0");
+  assert.equal(ctx.themeStageEl.querySelector('.sf-card[data-sf-slot="d2"]').dataset.val, "0");
+  assert.equal(ctx.themeStageEl.querySelector('.sf-card[data-sf-slot="d3"]').dataset.val, "5");
+
+  // 切换到 nixie 辉光管：验证主 4 位倒计时与小秒管节点就位
+  ctx.window.__dsbOnMessage(JSON.stringify({ type: "theme_update", theme: "nixie" }));
+  ctx.timers.advance(400);
+  assert.equal(ctx.currentThemeId(), "nixie");
+  assert.equal(ctx.themeStageEl.querySelectorAll(".in18-wrap.is-sec-tube").length, 2);
+  assert.equal(ctx.themeStageEl.querySelector(".screen").dataset.pomodoro, "true");
+  assert.equal(ctx.themeStageEl.querySelector("[data-clock-d0]").textContent, "1");
+  assert.equal(ctx.themeStageEl.querySelector("[data-clock-d1]").textContent, "0");
+});
+
+test("番茄钟通知联动：专注静默顶部弹窗但保留底部 Dock，休息与等待态恢复弹窗", () => {
+  const ctx = bootDisplay({ bridge: { onWebReady() {}, onUsbConnection() {} } });
+  ctx.window.__dsbBluetooth(true);
+
+  const apps = [
+    { id: "wechat", name: "微信", icon_url: "/icons/wechat.svg", color: "#07C160", unread: false },
+    { id: "qq", name: "QQ", icon_url: "/icons/qq.svg", color: "#12B7F5", unread: false },
+  ];
+  ctx.window.__dsbOnMessage(
+    JSON.stringify({
+      type: "init_state",
+      awake: true,
+      theme: "island",
+      apps,
+      lyrics: { playing: false },
+      pomodoro: makePomodoro({ status: "running", phase: "focus", remaining_ms: 1200000 }),
+    })
+  );
+
+  // 1) 专注 running 态收到微信提醒：底部 Dock 点亮，顶部灵动岛保持静默不展开
+  ctx.window.__dsbOnMessage(JSON.stringify({ type: "app_badge", app_id: "wechat", unread: true, trigger_island: true }));
+  const strip = ctx.themeStageEl.querySelector("[data-dock-strip]");
+  const pill = ctx.themeStageEl.querySelector("#island-pill");
+  assert.ok(strip.querySelector('.dock-item[data-app-id="wechat"]'));
+  assert.equal(pill.dataset.expanded, "false");
+
+  // 2) 专注 paused 态依然静默顶部弹窗，但更新底部 Dock
+  ctx.window.__dsbOnMessage(
+    JSON.stringify({
+      type: "pomodoro_update",
+      pomodoro: makePomodoro({ status: "paused", phase: "focus", remaining_ms: 1190000 }),
+    })
+  );
+  ctx.window.__dsbOnMessage(JSON.stringify({ type: "app_badge", app_id: "qq", unread: true, trigger_island: true }));
+  assert.ok(strip.querySelector('.dock-item[data-app-id="qq"]'));
+  assert.equal(pill.dataset.expanded, "false");
+
+  // 3) 短休息态恢复正常弹窗
+  ctx.window.__dsbOnMessage(
+    JSON.stringify({
+      type: "pomodoro_update",
+      pomodoro: makePomodoro({ status: "running", phase: "short_break", next_phase: "focus", remaining_ms: 300000, total_ms: 300000 }),
+    })
+  );
+  assert.equal(ctx.themeStageEl.querySelector("[data-pomo-text]").textContent, "短休息 · 1/4");
+  ctx.window.__dsbOnMessage(JSON.stringify({ type: "app_badge", app_id: "wechat", unread: true, trigger_island: true }));
+  assert.equal(pill.dataset.expanded, "true");
+  assert.equal(ctx.themeStageEl.querySelector("[data-alert-title]").textContent, "微信");
+});
+
+test("番茄钟到点视觉提醒、锁屏静默停动画与唤醒补弹提醒，且不污染普通应用 Dock", () => {
+  const ctx = bootDisplay({ bridge: { onWebReady() {}, onUsbConnection() {} } });
+  ctx.window.__dsbBluetooth(true);
+
+  const apps = [{ id: "wechat", name: "微信", icon_url: "/icons/wechat.svg", color: "#07C160", unread: false }];
+  ctx.window.__dsbOnMessage(
+    JSON.stringify({
+      type: "init_state",
+      awake: true,
+      theme: "song",
+      apps,
+      lyrics: { playing: false },
+      pomodoro: makePomodoro({ status: "running", phase: "focus", remaining_ms: 60000, total_ms: 1500000, alert_seq: 0 }),
+    })
+  );
+  // 等待 370ms 切主题幕暗过渡完成，确保挂载 song 主题
+  ctx.timers.advance(400);
+  assert.equal(ctx.currentThemeId(), "song");
+
+  // 1) 亮屏自然到点（alert_seq 0 -> 1）：复用主题 alertBox 弹出柔和提醒，不改微信 Dock
+  ctx.window.__dsbOnMessage(
+    JSON.stringify({
+      type: "pomodoro_update",
+      pomodoro: makePomodoro({ status: "waiting", phase: "focus", next_phase: "short_break", remaining_ms: 0, alert_seq: 1 }),
+    })
+  );
+  const alertBox = ctx.themeStageEl.querySelector("[data-alert-box]");
+  assert.equal(alertBox.classList.contains("is-open"), true);
+  assert.equal(ctx.themeStageEl.querySelector("[data-alert-title]").textContent, "专注完成");
+  assert.match(ctx.themeStageEl.querySelector("[data-alert-subtitle]").textContent, /等待PC端确认/);
+  assert.match(ctx.themeStageEl.querySelector("[data-alert-icon]").src, /^data:image\/svg\+xml,/);
+  assert.equal(ctx.themeStageEl.querySelector("[data-pomo-text]").textContent, "专注完成 · 等待休息");
+  assert.equal(ctx.themeStageEl.querySelector("[data-clock-hh]").textContent, "00");
+  assert.equal(ctx.themeStageEl.querySelector("[data-clock-mm]").textContent, "00");
+  assert.equal(ctx.themeStageEl.querySelector("[data-dock-strip]").children.length, 0);
+
+  // 数秒后自动收起
+  ctx.timers.advance(5000);
+  assert.equal(alertBox.classList.contains("is-open"), false);
+
+  // 2) 进入休息并锁屏休眠：必须 0 活跃动画；锁屏期间休息到点（alert_seq: 2）暂不弹
+  ctx.window.__dsbOnMessage(
+    JSON.stringify({
+      type: "pomodoro_update",
+      pomodoro: makePomodoro({ status: "running", phase: "short_break", next_phase: "focus", remaining_ms: 300000, total_ms: 300000, alert_seq: 1 }),
+    })
+  );
+  assert.ok(ctx.runningAnims().length > 0);
+  ctx.window.__dsbOnMessage(JSON.stringify({ type: "screen_power", awake: false }));
+  assert.equal(ctx.runningAnims().length, 0);
+
+  ctx.window.__dsbOnMessage(
+    JSON.stringify({
+      type: "pomodoro_update",
+      pomodoro: makePomodoro({ status: "waiting", phase: "short_break", next_phase: "focus", remaining_ms: 0, total_ms: 300000, alert_seq: 2 }),
+    })
+  );
+  assert.equal(alertBox.classList.contains("is-open"), false);
+  assert.equal(ctx.runningAnims().length, 0);
+
+  // 3) 电脑解锁唤醒：立即补弹暂存的 alert_seq: 2 视觉提醒；再次收到同 seq 快照不重复弹
+  ctx.window.__dsbOnMessage(JSON.stringify({ type: "screen_power", awake: true }));
+  assert.equal(alertBox.classList.contains("is-open"), true);
+  assert.equal(ctx.themeStageEl.querySelector("[data-alert-title]").textContent, "休息结束");
+  assert.equal(ctx.themeStageEl.querySelector("[data-pomo-text]").textContent, "休息结束 · 等待专注");
+  assert.equal(ctx.themeStageEl.querySelector("[data-dock-strip]").children.length, 0);
+
+  ctx.timers.advance(5000);
+  assert.equal(alertBox.classList.contains("is-open"), false);
+  ctx.window.__dsbOnMessage(
+    JSON.stringify({
+      type: "pomodoro_update",
+      pomodoro: makePomodoro({ status: "waiting", phase: "short_break", next_phase: "focus", remaining_ms: 0, total_ms: 300000, alert_seq: 2 }),
+    })
+  );
+  assert.equal(alertBox.classList.contains("is-open"), false);
+
+  // 4) 切回普通应用提醒时恢复默认副标题，不残留番茄文案
+  ctx.window.__dsbOnMessage(JSON.stringify({ type: "app_badge", app_id: "wechat", unread: true, trigger_island: true }));
+  assert.equal(ctx.themeStageEl.querySelector("[data-alert-title]").textContent, "微信");
+  assert.doesNotMatch(ctx.themeStageEl.querySelector("[data-alert-subtitle]").textContent, /PC端确认/);
+
+  // 5) 锁屏期间暂存到点提醒后，若解锁重连的 init_state 已复位为 idle，绝不鬼影误弹旧提醒
+  ctx.timers.advance(4000);
+  ctx.window.__dsbOnMessage(JSON.stringify({ type: "screen_power", awake: false }));
+  ctx.window.__dsbOnMessage(
+    JSON.stringify({
+      type: "pomodoro_update",
+      pomodoro: makePomodoro({ status: "waiting", phase: "focus", next_phase: "short_break", remaining_ms: 0, alert_seq: 3 }),
+    })
+  );
+  ctx.window.__dsbOnMessage(
+    JSON.stringify({
+      type: "init_state",
+      awake: true,
+      theme: "lange",
+      apps,
+      lyrics: { playing: true, instrumental: false, title: "曲目", artist: "歌手", line: "专注也能听歌", duration_ms: 6000, line_total_ms: 6000, track_duration_ms: 180000, track_pos_ms: 10000, sync_seq: 1 },
+      pomodoro: makePomodoro({ active: false, status: "idle", alert_seq: 3 }),
+    })
+  );
+  assert.equal(ctx.currentThemeId(), "lange");
+  assert.equal(ctx.themeStageEl.querySelector("[data-alert-box]").classList.contains("is-open"), false);
+  assert.equal(ctx.themeStageEl.querySelector(".screen").dataset.pomodoro, "false");
+  assert.equal(ctx.themeStageEl.querySelector("[data-lyric-base]").textContent, "专注也能听歌");
+
+  // 6) 切主题 370ms 过渡窗口内收到到点提醒：新主题挂载后自动延续展示，同时保留歌词显示
+  ctx.window.__dsbOnMessage(JSON.stringify({ type: "theme_update", theme: "opera" }));
+  ctx.timers.advance(100);
+  ctx.window.__dsbOnMessage(
+    JSON.stringify({
+      type: "pomodoro_update",
+      pomodoro: makePomodoro({ status: "waiting", phase: "focus", next_phase: "long_break", cycle: 4, remaining_ms: 0, alert_seq: 4 }),
+    })
+  );
+  ctx.timers.advance(320);
+  assert.equal(ctx.currentThemeId(), "opera");
+  assert.equal(ctx.themeStageEl.querySelector("[data-alert-box]").classList.contains("is-open"), true);
+  assert.equal(ctx.themeStageEl.querySelector("[data-alert-title]").textContent, "专注完成");
+  assert.match(ctx.themeStageEl.querySelector("[data-alert-subtitle]").textContent, /进入长休息/);
+  assert.equal(ctx.themeStageEl.querySelector("[data-lyric-base]").textContent, "专注也能听歌");
+});
+
+test("预览模式 /?preview 支持 pomodoro 示例并在切回其他模式时复位普通时钟", () => {
+  const ctx = bootDisplay({ preview: true });
+  const origin = "http://127.0.0.1:8765";
+
+  ctx.emitWindow("message", {
+    origin,
+    source: ctx.window.parent,
+    data: { type: "preview", theme: "leica", mode: "pomodoro", visible: true },
+  });
+  assert.equal(ctx.currentThemeId(), "leica");
+  const screen = ctx.themeStageEl.querySelector(".screen");
+  assert.equal(screen.dataset.pomodoro, "true");
+  assert.equal(screen.dataset.pomoHours, "false");
+  assert.equal(screen.dataset.pomoPhase, "focus");
+  assert.equal(screen.dataset.pomoStatus, "running");
+  assert.equal(ctx.themeStageEl.querySelector("[data-clock-hh]").textContent, "24");
+  assert.equal(ctx.themeStageEl.querySelector("[data-clock-mm]").textContent, "35");
+  assert.equal(ctx.themeStageEl.querySelector("[data-pomo-text]").textContent, "专注 1/4 · 深度专注");
+
+  // 不可见时暂停所有动画
+  ctx.emitWindow("message", {
+    origin,
+    source: ctx.window.parent,
+    data: { type: "preview", theme: "leica", mode: "pomodoro", visible: false },
+  });
+  assert.equal(ctx.runningAnims().length, 0);
+
+  // 切回 idle 自动复位为 active: false
+  ctx.emitWindow("message", {
+    origin,
+    source: ctx.window.parent,
+    data: { type: "preview", theme: "leica", mode: "idle", visible: true },
+  });
+  assert.equal(screen.dataset.pomodoro, "false");
+  assert.equal(ctx.themeStageEl.querySelector("[data-pomo-text]").textContent, "");
 });

@@ -68,6 +68,79 @@ pub struct AppRule {
     pub channels: NotifyChannels,
 }
 
+/// 番茄钟专注与休息配置（对应 data/config.json 中的 pomodoro 字段）
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PomodoroConfig {
+    /// 单轮专注时长（分钟，范围 1..=180）
+    #[serde(default = "default_pomodoro_focus_minutes")]
+    pub focus_minutes: u32,
+    /// 短休息时长（分钟，范围 1..=60）
+    #[serde(default = "default_pomodoro_short_break_minutes")]
+    pub short_break_minutes: u32,
+    /// 长休息时长（分钟，范围 1..=90）
+    #[serde(default = "default_pomodoro_long_break_minutes")]
+    pub long_break_minutes: u32,
+    /// 触发长休息前的专注轮数（范围 1..=12）
+    #[serde(default = "default_pomodoro_cycles_before_long_break")]
+    pub cycles_before_long_break: u32,
+}
+
+fn default_pomodoro_focus_minutes() -> u32 {
+    25
+}
+
+fn default_pomodoro_short_break_minutes() -> u32 {
+    5
+}
+
+fn default_pomodoro_long_break_minutes() -> u32 {
+    15
+}
+
+fn default_pomodoro_cycles_before_long_break() -> u32 {
+    4
+}
+
+impl Default for PomodoroConfig {
+    fn default() -> Self {
+        Self {
+            focus_minutes: default_pomodoro_focus_minutes(),
+            short_break_minutes: default_pomodoro_short_break_minutes(),
+            long_break_minutes: default_pomodoro_long_break_minutes(),
+            cycles_before_long_break: default_pomodoro_cycles_before_long_break(),
+        }
+    }
+}
+
+impl PomodoroConfig {
+    /// 严格校验番茄钟 4 项配置范围
+    pub fn validate(&self) -> Result<(), String> {
+        if !(1..=180).contains(&self.focus_minutes) {
+            return Err("专注时长须在 1 到 180 分钟之间".to_string());
+        }
+        if !(1..=60).contains(&self.short_break_minutes) {
+            return Err("短休息时长须在 1 到 60 分钟之间".to_string());
+        }
+        if !(1..=90).contains(&self.long_break_minutes) {
+            return Err("长休息时长须在 1 到 90 分钟之间".to_string());
+        }
+        if !(1..=12).contains(&self.cycles_before_long_break) {
+            return Err("长休息前轮数须在 1 到 12 轮之间".to_string());
+        }
+        Ok(())
+    }
+
+    /// 运行态安全兜底，防止手动改坏 config.json 中的数值导致 0 分钟或 0 轮异常
+    pub fn sanitized(&self) -> Self {
+        Self {
+            focus_minutes: self.focus_minutes.clamp(1, 180),
+            short_break_minutes: self.short_break_minutes.clamp(1, 60),
+            long_break_minutes: self.long_break_minutes.clamp(1, 90),
+            cycles_before_long_break: self.cycles_before_long_break.clamp(1, 12),
+        }
+    }
+}
+
 /// 全局持久化配置（对应 data/config.json）
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
@@ -85,6 +158,9 @@ pub struct AppConfig {
     /// 当前激活的副屏艺术主题 ID（通过 PC 管理台一键热切换）
     #[serde(default = "default_theme")]
     pub theme: String,
+    /// 番茄钟时长与轮数配置（向后兼容旧 config.json）
+    #[serde(default)]
+    pub pomodoro: PomodoroConfig,
     pub apps: Vec<AppRule>,
 }
 
@@ -108,6 +184,7 @@ impl Default for AppConfig {
             auto_launch_app: false,
             android_component: default_android_component(),
             theme: default_theme(),
+            pomodoro: PomodoroConfig::default(),
             apps: vec![
                 AppRule {
                     id: "wechat".to_string(),

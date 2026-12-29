@@ -3766,5 +3766,133 @@
 @media (prefers-reduced-motion: reduce) {
   .mill-fan, .valley-birds, .winter *, .morpho, .morpho.distant, .morpho::before, .morpho::after,
   .rover-drive, .rover-frame, .rover-dish, .rover-wheel, .skyway, .hover-cab, .hover-cab::before,
-  .hover-cab::after, .city-streaks, .silver-ball, .arcade-bumper, .arcade-bulbs, .arcade-paddles i { animation: none; }
+  .hover-cab::after, .city-streaks, .silver-ball, .arcade-bumper, .arcade-bulbs, .arcade-paddles i,
+  .pomo-pill, .pomo-dot { animation: none; }
+}
+
+/* ==================== 副屏番茄钟：顶部 2px 进度线、极简微标与秒槽收束 ==================== */
+
+.pomo-hud {
+  --pa: #f2b45a;
+  --pb: #f2b45a70;
+  --pf: #fff4df;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 7;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity .38s var(--ease), visibility 0s linear .38s;
+}
+
+.screen[data-pomodoro="true"] .pomo-hud {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity .42s var(--ease), visibility 0s linear 0s;
+}
+
+.screen:is([data-pomo-phase="short_break"], [data-pomo-phase="long_break"]) .pomo-hud {
+  --pa: #68d8b5;
+  --pb: #68d8b570;
+  --pf: #e8fff7;
+}
+
+.screen[data-pomo-status="paused"] .pomo-hud {
+  --pa: #9aa3b2;
+  --pb: #b4bece57;
+  --pf: #d6dce6;
+}
+
+.pomo-bar {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 2px;
+  background: #ffffff24;
+  overflow: hidden;
+  z-index: 9;
+}
+
+.pomo-bar-fill {
+  width: 100%;
+  height: 100%;
+  background: var(--pa);
+  box-shadow: 0 0 .45rem var(--pa);
+  transform-origin: left center;
+  transform: scaleX(0);
+  will-change: transform;
+}
+
+.pomo-pill {
+  position: absolute;
+  top: .46rem;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 22rem;
+  height: 1.44rem;
+  padding: 0 .68rem;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: .38rem;
+  background: #0a0c12bd;
+  border: 1px solid var(--pb);
+  box-shadow: 0 2px 10px #0000004d;
+  color: var(--pf);
+  font: 500 .74rem/1 var(--font-sans);
+  letter-spacing: .04em;
+  white-space: nowrap;
+  transition: opacity .3s ease, border-color .3s ease, color .3s ease;
+}
+
+.pomo-dot {
+  width: .36rem;
+  height: .36rem;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--pa);
+  box-shadow: 0 0 .4rem var(--pa);
+}
+
+.pomo-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 灵动岛展开弹窗时顶部眉标柔隐避让；Solari 融于顶栏中段；麦景图置于金属框下中央 */
+.theme-island:has(.island-pill[data-expanded="true"]) .pomo-pill,
+.theme-solari[data-pomodoro="true"] .sf-route-strip { opacity: 0; }
+.theme-solari .pomo-pill { top: .34rem; background: #0c0e12e0; }
+.theme-mcintosh .pomo-pill { top: 1.92rem; max-width: 15.6rem; height: 1.28rem; font-size: .68rem; background: #06121cdb; }
+.theme-mcintosh[data-pomodoro="true"][data-music="true"] .mc-center-display { padding-top: .72rem; }
+
+/* 等待确认态：柔和微光呼吸提示 */
+.screen[data-pomodoro="true"][data-pomo-status="waiting"] .pomo-pill { animation: pomoWaitPulse 2.4s ease-in-out infinite; }
+.screen[data-pomodoro="true"][data-pomo-status="waiting"] .pomo-dot { animation: slowThemeBreath 1.8s ease-in-out infinite; }
+
+@keyframes pomoWaitPulse {
+  0%, 100% { box-shadow: 0 2px 10px #0000004d, 0 0 0 0 transparent; }
+  50% { box-shadow: 0 2px 12px #0000005c, 0 0 .7rem var(--pb); }
+}
+
+/* <60 分钟番茄倒计时：精准隐藏 6 种主题壳子的冗余 2 位小秒数槽，主 4 位视觉居中 */
+.screen[data-pomodoro="true"][data-pomo-hours="false"] :is(.clock-sec, .voyage-clock small, .nixie-gap, .in18-wrap.is-sec-tube, .sf-sec-divider, .sf-slot.is-sec, .opera-sec, .mc-sec) {
+  display: none;
+}
+
+/* 环星主题纵向双排表盘隐藏小秒数后以细金线收束中缝，不留空洞 */
+.theme-orbit[data-pomodoro="true"][data-pomo-hours="false"] .voyage-clock i {
+  height: .72rem;
+  background: linear-gradient(90deg, transparent, #d2ae7c, transparent) center/6.5rem 1px no-repeat;
+}
+
+/* 暂停/等待态：冒号停止闪烁避免误以为倒计时仍在走动 */
+.screen[data-pomodoro="true"][data-pomo-status="paused"] :is(.clock-colon, .colon-pulse, .nixie-dots span, .sf-colon span, .voyage-clock i) {
+  animation: none;
+  opacity: .42;
+}
+
+.screen[data-pomodoro="true"][data-pomo-status="waiting"] :is(.clock-colon, .colon-pulse, .nixie-dots span, .sf-colon span) {
+  animation: none;
+  opacity: .78;
 }

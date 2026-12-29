@@ -21,10 +21,21 @@ test("每套主题都有独立的时钟、歌词、通知和进度节点", () =>
     const html = buildThemeMarkup(id);
     assert.ok(html.includes('data-theme="' + id + '"'), id);
     assert.match(html, /data-clock-|data-lange-hand|data-sf-slot/, id);
-    for (const hook of ["data-lyric-base", "data-lyric-fill", "data-instrumental-title", "data-dock-strip", "data-alert-title"]) {
+    for (const hook of [
+      "data-lyric-base",
+      "data-lyric-fill",
+      "data-instrumental-title",
+      "data-dock-strip",
+      "data-alert-title",
+      "data-pomo-hud",
+      "data-pomo-fill",
+      "data-pomo-text",
+    ]) {
       assert.ok(html.includes(hook), id + " 缺少 " + hook);
     }
     assert.ok(html.includes("data-progress-fill") || html.includes("data-vfd-seg"), id);
+    // 每套主题都应具备冗余秒数槽以支持 <60m 隐藏 / >=60m 保留切换
+    assert.match(html, /clock-sec|is-sec-tube|sf-slot is-sec|opera-sec|mc-sec|<small>/, id + " 缺少秒数槽");
     const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]);
     assert.equal(new Set(ids).size, ids.length, id + " 有重复节点 ID");
   }

@@ -31,6 +31,7 @@ enum WinMonitorEvent {
     UsbDeviceChanged,
     TrayLaunchApp,
     TrayReconnectAdb,
+    TrayPomodoroAction(&'static str),
     TrayExit,
 }
 
@@ -88,10 +89,11 @@ pub fn start(state: Arc<AppState>, rt: Handle) {
     });
 
     // 单条轻量系统线程运行阻塞式 GetMessageW 循环（空闲 0% CPU）
+    let loop_state = state;
     std::thread::Builder::new()
         .name("win-hook-loop".to_string())
         .spawn(move || {
-            win32_impl::run_message_loop(tx, port);
+            win32_impl::run_message_loop(tx, loop_state, port);
         })
         .expect("无法启动 Win32 事件监听线程");
 }
@@ -241,6 +243,14 @@ async fn run_event_consumer(
                     );
                 });
             }
+            WinMonitorEvent::TrayPomodoroAction(action) => {
+                let s = state.clone();
+                tokio::spawn(async move {
+                    if let Err(err) = s.pomodoro_action(action, None).await {
+                        eprintln!("[tray] 执行番茄钟快捷操作 ({action}) 失败: {err}");
+                    }
+                });
+            }
             WinMonitorEvent::TrayExit => {
                 state.shutdown.notify_one();
                 break;
@@ -253,10 +263,12 @@ async fn run_event_consumer(
 mod win32_impl {
     use super::WinMonitorEvent;
     use crate::collectors::session_state;
+    use crate::state::AppState;
     use crate::tray;
     use std::cell::RefCell;
     use std::ffi::c_void;
     use std::path::Path;
+    use std::sync::Arc;
     use tokio::sync::mpsc::UnboundedSender;
     use windows::core::{w, PWSTR};
     use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, WPARAM};
@@ -296,6 +308,7 @@ mod win32_impl {
 
     struct LoopContext {
         tx: UnboundedSender<WinMonitorEvent>,
+        state: Arc<AppState>,
         shell_hook_msg: u32,
         port: u16,
         tray_icon: Option<HICON>,
@@ -316,7 +329,7 @@ mod win32_impl {
         }
     }
 
-    pub fn run_message_loop(tx: UnboundedSender<WinMonitorEvent>, port: u16) {
+    pub fn run_message_loop(tx: UnboundedSender<WinMonitorEvent>, state: Arc<AppState>, port: u16) {
         unsafe {
             let hmodule = match GetModuleHandleW(None) {
                 Ok(m) => m,
@@ -369,6 +382,7 @@ mod win32_impl {
             LOOP_CTX.with(|cell| {
                 *cell.borrow_mut() = Some(LoopContext {
                     tx,
+                    state,
                     shell_hook_msg,
                     port,
                     tray_icon,
@@ -448,7 +462,11 @@ mod win32_impl {
                     tray::open_admin_in_browser(port);
                 }
                 WM_RBUTTONUP | WM_CONTEXTMENU => {
-                    tray::win32_tray::show_context_menu(hwnd);
+                    let pomo = LOOP_CTX
+                        .with(|c| c.borrow().as_ref().map(|ctx| ctx.state.pomodoro_snapshot()));
+                    if let Some(pomo) = pomo {
+                        tray::win32_tray::show_context_menu(hwnd, &pomo);
+                    }
                 }
                 _ => {}
             }
@@ -471,6 +489,12 @@ mod win32_impl {
                         eprintln!("[tray] 切换开机自启失败: {err}");
                     }
                 }
+                tray::CMD_POMO_START => emit_event(WinMonitorEvent::TrayPomodoroAction("start")),
+                tray::CMD_POMO_PAUSE => emit_event(WinMonitorEvent::TrayPomodoroAction("pause")),
+                tray::CMD_POMO_RESUME => emit_event(WinMonitorEvent::TrayPomodoroAction("resume")),
+                tray::CMD_POMO_NEXT => emit_event(WinMonitorEvent::TrayPomodoroAction("next")),
+                tray::CMD_POMO_SKIP => emit_event(WinMonitorEvent::TrayPomodoroAction("skip")),
+                tray::CMD_POMO_RESET => emit_event(WinMonitorEvent::TrayPomodoroAction("reset")),
                 tray::CMD_EXIT => {
                     emit_event(WinMonitorEvent::TrayExit);
                     PostQuitMessage(0);

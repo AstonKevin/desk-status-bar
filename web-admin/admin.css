@@ -105,7 +105,7 @@ h2{ font-size: 18px; letter-spacing: .02em }
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.tabular,.mono,.app-id,.tag-mono,.scanner-sub,#server-port{ font-family: var(--mono) }
+.tabular,.mono,.app-id,.tag-mono,.scanner-sub,#server-port{ font-family: var(--mono); font-variant-numeric: tabular-nums }
 .status-compact{ background: repeating-linear-gradient(90deg,#ffffff45 0 1px,transparent 1px 6px) right 25px center/34% 10px no-repeat,
     repeating-linear-gradient(90deg,#ffffff50 0 1px,transparent 1px 24px) right 25px center/34% 20px no-repeat }
 .dot {
@@ -152,6 +152,163 @@ h2{ font-size: 18px; letter-spacing: .02em }
 .btn:hover:enabled,a.btn:hover,.file-btn:hover{ border-color: #ffffff55; filter: brightness(1.2) }
 .btn:disabled,.is-disabled .app-main,.app-list[inert]{ opacity: .55 }
 .btn:disabled{ cursor: not-allowed }
+.btn[hidden],.pomo-settings[hidden]{ display: none }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+/* 番茄钟面板 */
+.pomo-card {
+  --pomo-accent: var(--orange);
+  background: linear-gradient(118deg,#202126,#16171a 68%);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: inset 0 1px #ffffff0a;
+  overflow: hidden;
+  transition: border-color .22s;
+}
+.pomo-card[data-phase="short_break"],
+.pomo-card[data-phase="long_break"]{ --pomo-accent: #7be4b0 }
+.pomo-card[data-status="paused"]{ --pomo-accent: #8e929b }
+.pomo-card[data-status="waiting"]{ border-color: #ff844e66 }
+.pomo-card[data-status="waiting"][data-phase="short_break"],
+.pomo-card[data-status="waiting"][data-phase="long_break"]{ border-color: #7be4b066 }
+.pomo-main {
+  display: grid;
+  grid-template-columns: minmax(220px,auto) minmax(0,1fr);
+  align-items: center;
+  gap: 20px 32px;
+  padding: 22px 24px 20px;
+}
+.pomo-clock-col,.pomo-control-col{ min-width: 0 }
+.pomo-meta-row,
+.pomo-actions,
+.pomo-footer,
+.pomo-stats,
+.pomo-footer-right,
+.pomo-settings-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+.pomo-phase-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #cfd1d6;
+  background: #ffffff08;
+  border: 1px solid var(--line);
+  max-width: 100%;
+}
+.pomo-card[data-status="running"][data-phase="focus"] .pomo-phase-pill,
+.pomo-card[data-status="waiting"][data-phase="focus"] .pomo-phase-pill {
+  color: #ffd4bd;
+  background: #ff844e18;
+  border-color: #ff844e44;
+}
+.pomo-card[data-status="running"][data-phase="short_break"] .pomo-phase-pill,
+.pomo-card[data-status="running"][data-phase="long_break"] .pomo-phase-pill,
+.pomo-card[data-status="waiting"][data-phase="short_break"] .pomo-phase-pill,
+.pomo-card[data-status="waiting"][data-phase="long_break"] .pomo-phase-pill {
+  color: #c8f7df;
+  background: #7be4b016;
+  border-color: #7be4b044;
+}
+.pomo-pill-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+  background: #727680;
+}
+.pomo-card:not([data-status="idle"]) .pomo-pill-dot{ background: var(--pomo-accent) }
+.pomo-card[data-status="running"] .pomo-pill-dot{ box-shadow: 0 0 0 4px #ffffff10 }
+.pomo-card[data-status="waiting"] .pomo-pill-dot{ animation: pomo-pulse 1.6s ease-in-out infinite }
+@keyframes pomo-pulse {
+  0%,100%{ opacity: 1; transform: scale(1) }
+  50%{ opacity: .35; transform: scale(.85) }
+}
+.pomo-cycle-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.pomo-cycle-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ffffff1f;
+  transition: background-color .2s, box-shadow .2s;
+}
+.pomo-cycle-dot.is-done{ background: var(--pomo-accent) }
+.pomo-cycle-dot.is-current{ background: var(--pomo-accent); box-shadow: 0 0 0 3px #ff844e30 }
+.pomo-timer {
+  margin-top: 10px;
+  font-size: 46px;
+  font-weight: 600;
+  line-height: 1.08;
+  letter-spacing: -.02em;
+  color: #f6f5f1;
+}
+.pomo-timer.is-long{ font-size: 38px }
+.pomo-card[data-status="idle"] .pomo-timer{ color: #d6d7dc }
+.pomo-card[data-status="paused"] .pomo-timer{ opacity: .72 }
+.pomo-control-col {
+  display: grid;
+  gap: 12px;
+}
+.pomo-actions{ gap: 8px }
+.pomo-actions .btn-primary{ padding-inline: 18px }
+.pomo-progress {
+  height: 2px;
+  background: #ffffff0e;
+  overflow: hidden;
+}
+.pomo-progress-fill {
+  height: 100%;
+  width: 0;
+  background: var(--pomo-accent);
+  transition: width .35s linear, background-color .22s;
+}
+.pomo-footer {
+  justify-content: space-between;
+  padding: 11px 24px;
+  border-top: 1px solid var(--line);
+  background: #14151880;
+}
+.pomo-stats,.pomo-cfg-summary{ font-size: 12px; color: var(--muted) }
+.pomo-stats strong{ color: #f4f3ef; font-weight: 600 }
+.pomo-stat-sep{ opacity: .45 }
+.pomo-settings {
+  border-top: 1px solid var(--line);
+  padding: 16px 24px 18px;
+  background: #121316;
+}
+.pomo-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(4,minmax(0,1fr));
+  gap: 12px;
+}
+.pomo-setting-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.pomo-setting-field label{ font-size: 12px; color: var(--muted) }
+.pomo-settings-footer {
+  justify-content: space-between;
+  margin-top: 14px;
+}
+#pomo-settings-hint.is-warn{ color: #ffd5ae }
 #btn-add-app:before,#btn-refresh:before{ font: 18px/1 "Segoe UI Symbol" }
 #btn-add-app,#btn-refresh{ grid-auto-flow: column; gap: 6px }
 #btn-add-app:before{ content: "+" / "" }
@@ -486,6 +643,10 @@ h2{ font-size: 18px; letter-spacing: .02em }
   transition: .2s;
 }
 .toast.is-show{ opacity: 1 }
+@media(max-width:820px) {
+  .pomo-main{ grid-template-columns: minmax(0,1fr); gap: 16px }
+  .pomo-settings-grid{ grid-template-columns: repeat(2,minmax(0,1fr)) }
+}
 @media(max-width:740px) {
   .shell{ padding: 20px 16px }
   .form-grid,.status-grid{ grid-template-columns: 100% }
@@ -494,7 +655,9 @@ h2{ font-size: 18px; letter-spacing: .02em }
   .app-row,.icon-editor-row{ flex-direction: column; align-items: stretch }
   .icon-preview-box{ align-self: start }
   .theme-card{ padding: 12px; column-gap: 10px }
-  .app-row,.form-grid,.status-controls,.status-block{ padding-inline: 14px }
+  .app-row,.form-grid,.status-controls,.status-block,.pomo-main,.pomo-footer,.pomo-settings{ padding-inline: 14px }
+  .pomo-timer{ font-size: 40px }
+  .pomo-timer.is-long{ font-size: 32px }
   .status-block{ padding-block: 0 }
   .head-actions,.inline-row,.app-main{ min-width: 0 }
   .input-sm{ flex-basis: 100% }

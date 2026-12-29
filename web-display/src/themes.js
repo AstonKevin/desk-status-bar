@@ -158,6 +158,11 @@ function dockHTML(extraClass = "") {
     </section>`;
 }
 
+/** 21 套主题通用顶部 2px 进度线与极简番茄钟状态微标（idle 态隐藏零占用） */
+function pomodoroHudHTML() {
+  return `<div class="pomo-hud" data-pomo-hud aria-hidden="true"><div class="pomo-bar"><div class="pomo-bar-fill" data-pomo-fill></div></div><div class="pomo-pill" data-pomo-pill><span class="pomo-dot" aria-hidden="true"></span><span class="pomo-text" data-pomo-text></span></div></div>`;
+}
+
 // 环绕灵动岛的两颗伴星沿倾斜的椭圆轨道运行。
 function eclipseScene() {
   return `<div class="eclipse-track" aria-hidden="true">
@@ -223,7 +228,7 @@ function stationExpress() {
 /** 单支物理光学级 IN-18 真空辉光电子管 SVG（含幽灵阴极叠层与拉丝黄铜法兰） */
 function buildIN18Tube(slotAttr, uid, small = false) {
   return `
-    <div class="in18-wrap">
+    <div class="in18-wrap ${small ? "is-sec-tube" : ""}">
       <svg viewBox="0 0 80 176" class="in18-svg ${small ? "is-small" : ""}">
         <defs>
           <linearGradient id="gl_${uid}" x1="0" y1="0" x2="1" y2="0">
@@ -1175,6 +1180,7 @@ function voyageTheme(id, sceneClass = "scene") {
         <div class="t-alert-sub" data-alert-subtitle>新提醒 · 等待查看</div>
         <span class="t-alert-time" data-alert-time></span>
       </aside>
+      ${pomodoroHudHTML()}
     </div>
   </main>`;
 }
@@ -1182,7 +1188,6 @@ function voyageTheme(id, sceneClass = "scene") {
 /** 按主题 ID 返回该主题完整的自包含 HTML 骨架 */
 export function buildThemeMarkup(themeId) {
   const id = normalizeThemeId(themeId);
-
   if (["lange", "song", "leica", "deco", "whale", "mesa", "tape", "orbit", "rainshop", "airmail"].includes(id)) return voyageTheme(id);
   if (["windmill", "changan", "orchid", "lunar", "nightline", "pinball"].includes(id)) return voyageTheme(id, "scene tableau");
 
@@ -1229,6 +1234,7 @@ export function buildThemeMarkup(themeId) {
         <div class="track-progress" data-track-progress aria-hidden="true">
           <div class="track-progress-fill" data-progress-fill></div>
         </div>
+        ${pomodoroHudHTML()}
       </main>`;
   }
 
@@ -1285,6 +1291,7 @@ export function buildThemeMarkup(themeId) {
         </div>
 
         ${dockHTML("dock-right")}
+        ${pomodoroHudHTML()}
       </main>`;
   }
 
@@ -1352,6 +1359,7 @@ export function buildThemeMarkup(themeId) {
           </div>
           <span class="sf-rivet" aria-hidden="true"></span>
         </footer>
+        ${pomodoroHudHTML()}
       </main>`;
   }
 
@@ -1409,6 +1417,7 @@ export function buildThemeMarkup(themeId) {
             ${dockHTML("dock-right")}
           </div>
         </div>
+        ${pomodoroHudHTML()}
       </main>`;
   }
 
@@ -1471,6 +1480,7 @@ export function buildThemeMarkup(themeId) {
         <span class="mc-spec">AUTOFORMER · 200W + 200W · 2Ω 4Ω 8Ω</span>
         <span class="mc-screw"></span>
       </div>
+      ${pomodoroHudHTML()}
     </main>`;
 }
 

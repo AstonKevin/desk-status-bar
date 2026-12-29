@@ -4,6 +4,7 @@
 mod bridges;
 mod collectors;
 mod config;
+mod pomodoro;
 mod state;
 #[cfg(test)]
 mod tests;
@@ -11,8 +12,8 @@ mod tray;
 
 use crate::bridges::adb_bridge::AdbBridge;
 use crate::bridges::icon_extractor;
-use crate::config::{load_or_init_config, resolve_data_dir, AppRule};
-use crate::state::AppState;
+use crate::config::{load_or_init_config, resolve_data_dir, AppRule, PomodoroConfig};
+use crate::state::{AppState, PomodoroConfigError};
 use axum::body::Bytes;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Query, Request, State};
@@ -64,6 +65,13 @@ struct AutostartRequest {
 #[derive(Debug, Deserialize)]
 struct ThemeRequest {
     theme: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct PomodoroActionRequest {
+    action: String,
+    #[serde(default)]
+    label: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -136,7 +144,8 @@ async fn run() {
     state.broadcast_screen_power(collectors::session_state::is_awake());
     let shared_state = Arc::new(state);
 
-    // 启动全部零轮询事件采集器、经典蓝牙 RFCOMM 服务端与系统托盘
+    // 启动全部零轮询事件采集器、番茄钟后台计时器、经典蓝牙 RFCOMM 服务端与系统托盘
+    pomodoro::start_scheduler(shared_state.clone());
     collectors::start_all(shared_state.clone(), tokio::runtime::Handle::current());
     bridges::bt_bridge::start(shared_state.clone(), tokio::runtime::Handle::current());
 
@@ -203,6 +212,8 @@ fn app_router(shared_state: Arc<AppState>) -> Router {
         .route("/api/system/screen/wake", post(screen_wake_handler))
         .route("/api/system/autostart", post(autostart_handler))
         .route("/api/system/theme", post(set_theme_handler))
+        .route("/api/pomodoro/action", post(pomodoro_action_handler))
+        .route("/api/pomodoro/config", put(pomodoro_config_handler))
         .route("/api/icons/extract", post(extract_icon_handler))
         .route("/api/icons/upload/{filename}", post(upload_icon_handler))
         .route("/icons/{*file}", get(serve_icon_handler))
@@ -477,6 +488,7 @@ async fn system_status_handler(State(state): State<Arc<AppState>>) -> impl IntoR
     let adb = state.adb.status().await;
     let lyrics = state.live_lyrics().await;
     let theme = state.current_theme().await;
+    let pomodoro = state.pomodoro_snapshot();
     let port = state.config.read().await.port;
     let autostart = tray::is_autostart_enabled();
     Json(serde_json::json!({
@@ -491,6 +503,7 @@ async fn system_status_handler(State(state): State<Arc<AppState>>) -> impl IntoR
         "theme": theme,
         "adb": adb,
         "lyrics": lyrics,
+        "pomodoro": pomodoro,
     }))
 }
 
@@ -624,6 +637,69 @@ async fn set_theme_handler(
         ),
         Err(err) => (
             StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({
+                "ok": false,
+                "message": err,
+            })),
+        ),
+    }
+}
+
+/// 番茄钟运行态控制接口：POST /api/pomodoro/action
+async fn pomodoro_action_handler(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<PomodoroActionRequest>,
+) -> impl IntoResponse {
+    match state
+        .pomodoro_action(&req.action, req.label.as_deref())
+        .await
+    {
+        Ok(pomodoro) => (
+            StatusCode::OK,
+            Json(serde_json::json!({
+                "ok": true,
+                "pomodoro": pomodoro,
+            })),
+        ),
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({
+                "ok": false,
+                "message": err,
+            })),
+        ),
+    }
+}
+
+/// 番茄钟配置更新接口：PUT /api/pomodoro/config
+async fn pomodoro_config_handler(
+    State(state): State<Arc<AppState>>,
+    Json(cfg): Json<PomodoroConfig>,
+) -> impl IntoResponse {
+    match state.update_pomodoro_config(cfg).await {
+        Ok(pomodoro) => (
+            StatusCode::OK,
+            Json(serde_json::json!({
+                "ok": true,
+                "pomodoro": pomodoro,
+            })),
+        ),
+        Err(PomodoroConfigError::Invalid(err)) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({
+                "ok": false,
+                "message": err,
+            })),
+        ),
+        Err(PomodoroConfigError::ReadOnly(err)) => (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({
+                "ok": false,
+                "message": err,
+            })),
+        ),
+        Err(PomodoroConfigError::SaveFailed(err)) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({
                 "ok": false,
                 "message": err,
